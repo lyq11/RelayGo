@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 const healthInterval = 30 * time.Second
 const healthTTL = 2 * time.Minute
+const listTimeout = 10 * time.Second
 
 type modelHealth struct {
 	mu      sync.RWMutex
@@ -21,9 +23,12 @@ type modelHealth struct {
 }
 
 type healthEntry struct {
+	request, list observation
+}
+
+type observation struct {
 	started time.Time
 	result  domain.UpstreamHealth
-	probe   bool
 }
 
 func (h *modelHealth) put(id int64, started time.Time, state, detail string, probe bool) {
@@ -33,23 +38,33 @@ func (h *modelHealth) put(id int64, started time.Time, state, detail string, pro
 	if h.entries == nil {
 		h.entries = make(map[int64]healthEntry)
 	}
-	if old, ok := h.entries[id]; ok {
-		if old.started.After(started) {
-			return
-		}
-		if probe && !old.probe && ((state == "unknown" && now.Sub(old.result.CheckedAt) < healthTTL) ||
-			(state == "listed" && old.result.State == "down" && now.Sub(old.result.CheckedAt) < healthInterval)) {
-			return
-		}
+	e := h.entries[id]
+	dst := &e.request
+	if probe {
+		dst = &e.list
 	}
-	h.entries[id] = healthEntry{started, domain.UpstreamHealth{State: state, Detail: detail, CheckedAt: now, LatencyMS: now.Sub(started).Milliseconds()}, probe}
+	if dst.started.After(started) {
+		return
+	}
+	*dst = observation{started, domain.UpstreamHealth{State: state, Detail: detail, CheckedAt: now, LatencyMS: now.Sub(started).Milliseconds()}}
+	// A fresh listing after cooldown allows a retry. Later list timeouts
+	// must not resurrect a failure that has already cleared.
+	if probe && state == "listed" && e.request.result.State == "down" &&
+		!started.Before(e.request.result.CheckedAt.Add(healthInterval)) {
+		e.request.result = domain.UpstreamHealth{}
+	}
+	h.entries[id] = e
+}
+
+func (e healthEntry) useRequest(now time.Time) bool {
+	return now.Sub(e.request.result.CheckedAt) < healthTTL
 }
 
 func (h *modelHealth) down(id int64) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	e := h.entries[id].result
-	return e.State == "down" && time.Since(e.CheckedAt) < healthTTL
+	e := h.entries[id]
+	return e.request.result.State == "down" && e.useRequest(time.Now())
 }
 
 // ModelHealth is consumed only by the authenticated admin endpoint.
@@ -57,9 +72,18 @@ func (s *Server) ModelHealth() map[int64]domain.UpstreamHealth {
 	s.health.mu.RLock()
 	defer s.health.mu.RUnlock()
 	out := make(map[int64]domain.UpstreamHealth, len(s.health.entries))
+	now := time.Now()
 	for id, e := range s.health.entries {
-		if time.Since(e.result.CheckedAt) < healthTTL {
-			out[id] = e.result
+		hasList := now.Sub(e.list.result.CheckedAt) < healthTTL
+		if e.useRequest(now) {
+			result := e.request.result
+			if hasList {
+				probe := e.list.result
+				result.Probe = &probe
+			}
+			out[id] = result
+		} else if hasList {
+			out[id] = e.list.result
 		}
 	}
 	return out
@@ -99,7 +123,7 @@ func (s *Server) probeUpstreams(ctx context.Context) {
 	}
 	s.health.mu.Lock()
 	for id, e := range s.health.entries {
-		if time.Since(e.result.CheckedAt) >= healthTTL {
+		if time.Since(e.request.result.CheckedAt) >= healthTTL && time.Since(e.list.result.CheckedAt) >= healthTTL {
 			delete(s.health.entries, id)
 		}
 	}
@@ -123,7 +147,7 @@ func (s *Server) probeUpstreams(ctx context.Context) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			start := time.Now()
-			pctx, stop := context.WithTimeout(ctx, 5*time.Second)
+			pctx, stop := context.WithTimeout(ctx, listTimeout)
 			defer stop()
 			ids, state, detail := s.probeModelList(pctx, site)
 			if ctx.Err() != nil {
@@ -143,24 +167,21 @@ func (s *Server) probeUpstreams(ctx context.Context) {
 func (s *Server) probeModelList(ctx context.Context, site domain.Site) (map[string]bool, string, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(site.BaseURL, "/")+"/models", nil)
 	if err != nil {
-		return nil, "down", "探测地址无效"
+		return nil, "unknown", "探测地址无效"
 	}
 	s.setUpstreamHeaders(req, site.Protocol, site.APIKeyEnc, site.Headers)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, "down", "连接失败或探测超时"
+		return listProbeError(err)
 	}
 	defer resp.Body.Close()
 	code := resp.StatusCode
-	if code == 401 || code == 403 || code == 429 || code >= 500 {
-		return nil, "down", fmt.Sprintf("模型列表返回 HTTP %d", code)
-	}
 	if code != 200 {
 		return nil, "unknown", fmt.Sprintf("模型列表返回 HTTP %d", code)
 	}
 	body, err := readAllLimited(resp.Body, 4<<20)
 	if err != nil {
-		return nil, "unknown", "无法读取模型列表"
+		return listProbeError(err)
 	}
 	var result struct {
 		Data []struct {
@@ -175,4 +196,12 @@ func (s *Server) probeModelList(ctx context.Context, site domain.Site) (map[stri
 		ids[m.ID] = true
 	}
 	return ids, "unknown", "列表未列出此模型（可能分页或未暴露）"
+}
+
+func listProbeError(err error) (map[string]bool, string, string) {
+	var timeout interface{ Timeout() bool }
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout() {
+		return nil, "timeout", "模型列表探测超时，未验证推理能力"
+	}
+	return nil, "unknown", "无法获取模型列表，未验证推理能力"
 }

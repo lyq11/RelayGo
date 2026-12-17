@@ -85,17 +85,61 @@ func TestProbeAndBackupRecovery(t *testing.T) {
 	}
 	e.srv.probeUpstreams(ctx)
 	if !e.srv.health.down(e.siteModelID) {
-		t.Fatal("failed probe should mark primary down")
+		t.Fatal("failed listing must not clear a real request failure")
 	}
 	post()
 	if requests.Load() != 1 || backup.callCount.Load() != 2 {
 		t.Fatal("known-down primary should not be tried first")
 	}
 	unhealthy.Store(false)
+	// Simulate the cooldown without sleeping through a probe interval.
+	h := &e.srv.health
+	h.mu.Lock()
+	entry := h.entries[e.siteModelID]
+	entry.request.result.CheckedAt = time.Now().Add(-healthInterval)
+	h.entries[e.siteModelID] = entry
+	h.mu.Unlock()
 	e.srv.probeUpstreams(ctx)
 	post()
 	if requests.Load() != 2 || backup.callCount.Load() != 2 {
 		t.Fatal("primary should resume after recovery")
+	}
+}
+
+func TestListTimeoutWithWorkingChat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
+	}))
+	defer server.Close()
+	e := newTestEnvBase(t, server.URL+"/v1", "upstream-gpt-4o", domain.ProtocolOpenAI)
+	backup := newFakeUpstream(t)
+	e.addOpenAISite(t, backup, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, state, detail := e.srv.probeModelList(ctx, domain.Site{BaseURL: server.URL + "/v1"})
+	if state != "timeout" {
+		t.Fatalf("probe: %s %s", state, detail)
+	}
+	id := e.siteModelID
+	e.srv.health.put(id, start, state, detail, true)
+	if e.srv.health.down(id) {
+		t.Fatal("timeout demoted untested primary")
+	}
+	for range 2 {
+		r, b := e.post("/v1/chat/completions", map[string]any{"model": "my-gpt-4o", "messages": []map[string]any{{"role": "user", "content": "hi"}}})
+		if r.StatusCode != 200 || backup.callCount.Load() != 0 {
+			t.Fatalf("primary skipped: %d %s", r.StatusCode, b)
+		}
+		e.srv.health.put(id, time.Now(), state, detail, true)
+		got := e.srv.ModelHealth()[id]
+		if got.State != "ok" || got.Probe == nil || got.Probe.State != "timeout" || e.srv.health.down(id) {
+			t.Fatalf("mixed observations: %+v", got)
+		}
 	}
 }
 

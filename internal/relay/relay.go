@@ -13,6 +13,7 @@ import (
 	"modles/internal/clientip"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,9 +48,10 @@ type Server struct {
 	client *http.Client
 	routes *routeCache
 
-	log     *slog.Logger
-	metrics *metrics.Registry
-	health  modelHealth
+	log      *slog.Logger
+	metrics  *metrics.Registry
+	health   modelHealth
+	sessions sessionRoutes
 }
 
 func New(st *store.Store, cfg *config.Config, q *quota.Service, logger *slog.Logger) *Server {
@@ -485,7 +487,8 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 
 	maxAttempts := s.cfg.MaxAttempts()
 	attemptNo := 0
-	for _, cand := range targets {
+	session, sticky := routingSession(r.Header, payload, endpoint, key.AccountID, key.ID, route.BindingID)
+	for len(targets) > 0 {
 		if upCtx.Err() != nil {
 			lastErr = upCtx.Err()
 			break
@@ -494,8 +497,24 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 			lastErr = fmt.Errorf("已达到最大上游尝试次数 %d", maxAttempts)
 			break
 		}
+		cand := targets[0]
+		var pin *sessionPin
+		if sticky {
+			pin, cand = s.sessions.choose(session, route, targets)
+			if cand == nil {
+				t.fail(w, http.StatusServiceUnavailable, "session_target_unavailable", "当前会话的线路不支持此请求或暂不可用")
+				return
+			}
+			i := slices.Index(targets, cand)
+			targets = slices.Delete(targets, i, i+1)
+		} else {
+			targets = targets[1:]
+		}
 		if s.quota.SiteOverBudget(ctx, cand.SiteID, now) {
 			lastErr = fmt.Errorf("上游站点 %s 预算已用尽", cand.SiteName)
+			if sticky {
+				break
+			}
 			continue
 		}
 		admitted, slotErr := s.st.AcquireSlot(upCtx, cand.SiteID, cand.SiteMaxConc, reqID, s.cfg.MaxTotalDuration()+time.Minute)
@@ -505,6 +524,10 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 		}
 		if !admitted {
 			lastErr = fmt.Errorf("上游站点 %s 并发已满", cand.SiteName)
+			if sticky {
+				t.fail(w, http.StatusTooManyRequests, "session_target_busy", "当前会话线路繁忙，请稍后重试")
+				return
+			}
 			continue
 		}
 		quote := route.Quote(cand, key.RateBP)
@@ -535,6 +558,9 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 					map[string]string{"scope": be.Scope}, 1)
 				if be.Scope == domain.ScopeSite {
 					lastErr = fmt.Errorf("上游站点 %s 预算不足", cand.SiteName)
+					if sticky {
+						break
+					}
 					continue
 				}
 				t.fail(w, http.StatusPaymentRequired, "insufficient_quota", budgetMessage(be))
@@ -576,7 +602,8 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 			if err != nil && upCtx.Err() == nil {
 				s.health.put(cand.SiteModelID, startedAt, "down", "真实请求连接失败或中断", false)
 			}
-			if err != nil && !isSafeRetryError(err) {
+			var dnsErr *net.DNSError
+			if err != nil && !isSafeRetryError(err) && !(sticky && errors.As(err, &dnsErr)) {
 				if releaseErr != nil {
 					s.log.Error("上游结果未知且预授权释放失败", "err", releaseErr, "request_id", reqID)
 				}
@@ -589,6 +616,12 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 				s.internalError(t, w, releaseErr)
 				return
 			}
+			if sticky {
+				if err == nil || upCtx.Err() != nil {
+					break
+				}
+				s.sessions.disconnected(pin)
+			}
 			continue
 		}
 		if r2.StatusCode == 401 || r2.StatusCode == 403 || r2.StatusCode >= 500 || r2.StatusCode == 429 || r2.StatusCode == 408 {
@@ -599,7 +632,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 
 		// 5xx / 429 / 408 且还有别的候选与尝试额度 → 换下一个上游重试
 		if (r2.StatusCode >= 500 || r2.StatusCode == 429 || r2.StatusCode == 408 || r2.StatusCode == 401 || r2.StatusCode == 403) &&
-			cand != targets[len(targets)-1] && attemptNo < maxAttempts {
+			!sticky && len(targets) > 0 && attemptNo < maxAttempts {
 
 			r2.Body.Close()
 			lastCode = r2.StatusCode

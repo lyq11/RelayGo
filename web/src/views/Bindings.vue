@@ -7,9 +7,11 @@
 
     <el-alert type="info" :closable="false" style="margin-bottom: 12px">
       这里决定 <b>下游请求的 model 名</b> 走哪个上游站点的哪个上游模型。一个对外模型可绑定多个上游目标：
-      <code>priority</code> 策略按优先级从小到大优先使用（同优先级按权重随机），失败自动切下一个；
-      <code>weighted</code> 策略在组内按权重随机分流。主用优先，主用不可达时切到备用；主用恢复后，新请求优先走主用。
-      探测约每 30 秒检查模型列表，不发起推理。「模型可见」不代表推理一定成功。
+      <code>priority</code> 按优先级从小到大选择，同级按权重随机分配。<code>weighted</code> 在组内按权重随机分配。
+      新会话优先选择健康主用线路。识别到会话 ID 后，网关在本进程内固定线路，空闲 60 分钟后失效。
+      已绑定的线路连接失败才会尝试换线，收到 429 或 5xx 时保留原线路。停用或移除线路后重新分配。
+      无会话 ID 的请求仍按次分配。
+      每 30 秒检查模型列表，列表超时不会降级线路。优先展示近 2 分钟的真实请求结果。
       同一请求的故障切换受网关重试次数限制；结果未知的请求不自动重放。
     </el-alert>
 
@@ -31,7 +33,10 @@
                   <template #default="{ row: t }">
                     <el-tag size="small" :type="healthBadge(t).type" :title="healthBadge(t).detail">{{ healthBadge(t).label }}</el-tag>
                     <div v-if="t.enabled && t.site_enabled && t.model_enabled && health[t.site_model_id]" class="muted">
-                      {{ new Date(health[t.site_model_id].checked_at).toLocaleTimeString() }} · {{ health[t.site_model_id].latency_ms }} ms
+                      {{ observationText(health[t.site_model_id]) }}
+                      <div v-if="health[t.site_model_id].probe" :title="health[t.site_model_id].probe?.detail">
+                        {{ observationText(health[t.site_model_id].probe) }}
+                      </div>
                     </div>
                   </template>
                 </el-table-column>
@@ -208,7 +213,15 @@ import { fmtInt, fmtUSD, fromMicro, toMicro } from '../utils/format'
 const items = ref<any[]>([])
 const siteModels = ref<any[]>([])
 const groups = [{ name: '主用组', backup: false }, { name: '备用组', backup: true }]
-const health = ref<Record<number, { state: string; detail: string; checked_at: string; latency_ms: number }>>({})
+type Observation = { state: string; detail: string; checked_at: string; latency_ms: number }
+const health = ref<Record<number, Observation & { probe?: Observation }>>({})
+function observationText(h?: Observation) {
+  if (!h) return ''
+  const time = new Date(h.checked_at).toLocaleTimeString()
+  if (h.state === 'timeout') return `列表超时 · ${time}`
+  const source = h.state === 'listed' ? '列表可见' : h.state === 'unknown' ? '列表未确认' : '实际请求'
+  return `${source} · ${h.latency_ms} ms · ${time}`
+}
 let timer: ReturnType<typeof setInterval> | undefined
 let checking = false
 
@@ -224,9 +237,10 @@ function healthBadge(t: any): { type: 'info' | 'success' | 'danger' | 'warning';
   if (!t.enabled || !t.site_enabled || !t.model_enabled) return { type: 'info', label: '已停用' }
   const h = health.value[t.site_model_id]
   if (!h) return { type: 'info', label: '暂无监测结果' }
-  if (h.state === 'ok') return { type: 'success', label: '请求成功', detail: h.detail }
+  if (h.state === 'ok') return { type: 'success', label: '收到成功响应', detail: h.detail }
+  if (h.state === 'timeout') return { type: 'warning', label: '推理未确认', detail: h.detail }
   if (h.state === 'listed') return { type: 'success', label: '模型可见', detail: h.detail }
-  if (h.state === 'down') return { type: 'danger', label: '不可用', detail: h.detail }
+  if (h.state === 'down') return { type: 'danger', label: '请求异常', detail: h.detail }
   return { type: 'warning', label: '无法确认', detail: h.detail }
 }
 

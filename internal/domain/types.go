@@ -139,10 +139,11 @@ type BindingTarget struct {
 
 // UpstreamHealth 是最近一次有效的上游检查或真实请求观察。
 type UpstreamHealth struct {
-	State     string    `json:"state"`
-	Detail    string    `json:"detail"`
-	CheckedAt time.Time `json:"checked_at"`
-	LatencyMS int64     `json:"latency_ms"`
+	Probe     *UpstreamHealth `json:"probe,omitempty"` // 独立的模型列表探测结果（有近期真实请求时附带）
+	State     string          `json:"state"`
+	Detail    string          `json:"detail"`
+	CheckedAt time.Time       `json:"checked_at"`
+	LatencyMS int64           `json:"latency_ms"`
 }
 
 type APIKey struct {
