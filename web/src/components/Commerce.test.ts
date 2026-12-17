@@ -12,6 +12,19 @@ vi.mock('../api/client', () => ({api:{
 }}))
 enableAutoUnmount(afterEach)
 afterEach(()=>vi.clearAllMocks())
+it('shows one public model and ranges only for variable prices',async()=>{
+  const price={In:100000,Out:200000,CacheRead:500000,CacheWrite:100000}
+  vi.mocked(api.catalog).mockResolvedValueOnce({rate_bp:10000,base_url:'/v1',items:[
+    {model:'gpt-6.2-sol',protocols:['Chat','Messages','Responses'],price,max_price:{...price,In:150000}}
+  ]})
+  const w=mount(ModelCatalog)
+  await flushPromises()
+  expect(w.findAll('.grid section')).toHaveLength(1)
+  expect(w.findAll('dd').map(d=>d.text())).toEqual(['$0.10 – $0.15','$0.20','$0.50','$0.10'])
+  await w.setProps({guideOnly:true})
+  expect(w.findAll('[aria-label="选择模型"] option')).toHaveLength(1)
+  expect(w.get('pre').text()).toContain('"model":"gpt-6.2-sol"')
+})
 it('shows effective prices and generates a quoted Responses example', async()=>{
   const w=mount(ModelCatalog,{props:{account:7}})
   await flushPromises()

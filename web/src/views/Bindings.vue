@@ -179,8 +179,8 @@
     <el-dialog v-model="targetDialog" :title="targetForm.backup ? '添加备用目标' : '添加主用目标'" width="520px">
       <el-form label-width="130px">
         <el-form-item label="上游模型" required>
-          <el-select v-model="targetForm.site_model_id" filterable placeholder="选择站点 / 模型" style="width: 100%">
-            <el-option v-for="m in siteModels" :key="m.id" :label="`${m.site_name} / ${m.upstream_name}${m.supports_responses ? ' · Responses' : ''}`" :value="m.id" />
+          <el-select v-model="targetForm.site_model_id" filterable :loading="loadingTargets" no-data-text="暂无已启用的站点模型" placeholder="选择站点 / 模型" style="width: 100%">
+            <el-option v-for="m in targetOptions" :key="m.id" :label="`${m.site_name} / ${m.upstream_name}${m.supports_responses ? ' · Responses' : ''}`" :value="m.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="优先级">
@@ -193,7 +193,7 @@
       </el-form>
       <template #footer>
         <el-button @click="targetDialog = false">取消</el-button>
-        <el-button type="primary" @click="saveNewTarget">保存</el-button>
+        <el-button type="primary" :disabled="loadingTargets || !targetForm.site_model_id" @click="saveNewTarget">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -338,18 +338,37 @@ async function remove(row: any) {
   load()
 }
 
-function openAddTarget(row: any, backup: boolean) {
+const targetOptions = ref<any[]>([])
+const loadingTargets = ref(false)
+async function openAddTarget(row: any, backup: boolean) {
   targetForm.value = { binding: row, backup, site_model_id: null, priority: 0, weight: 1 }
+  const draft = targetForm.value
+  targetOptions.value = []
+  loadingTargets.value = true
   targetDialog.value = true
+  try {
+    const [sites, models] = await Promise.all([api.listSites(), api.listSiteModels()])
+    if (targetForm.value !== draft) return
+    const enabledSites = new Set(sites.items.filter((s: any) => s.enabled).map((s: any) => s.id))
+    siteModels.value = models.items || []
+    targetOptions.value = siteModels.value.filter(m => m.enabled && enabledSites.has(m.site_id))
+  } catch {
+    if (targetForm.value === draft) {
+      targetDialog.value = false
+      ElMessage.error('加载上游模型失败，请重新打开添加窗口')
+    }
+  } finally {
+    if (targetForm.value === draft) loadingTargets.value = false
+  }
 }
 
 async function saveNewTarget() {
-  if (!targetForm.value.site_model_id) {
+  const model = targetOptions.value.find(m => m.id === targetForm.value.site_model_id)
+  if (!model) {
     ElMessage.warning('请选择上游模型')
     return
   }
-  const model = siteModels.value.find(m=>m.id===targetForm.value.site_model_id)
-  if (model && !confirmPrice(targetForm.value.binding,[model])) return
+  if (!confirmPrice(targetForm.value.binding,[model])) return
   await api.createTarget(targetForm.value.binding.id, {
     site_model_id: targetForm.value.site_model_id,
     backup: targetForm.value.backup,

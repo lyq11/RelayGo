@@ -104,9 +104,9 @@ describe('Sites 页面', () => {
     // 回归保护：对话框里的 el-select / el-input-number 等按需组件能正常渲染
     expect(w.find('.el-select').exists()).toBe(true)
     expect(w.find('.el-dialog').exists()).toBe(true)
-    f.name = 'Claude 官方'
+    await w.get('input[name="site_name"]').setValue('Claude 官方')
     f.protocol = 'anthropic'
-    f.base_url = 'https://api.anthropic.com/v1'
+    await w.get('input[name="base_url"]').setValue('https://api.anthropic.com/v1')
     f.api_key = 'sk-ant-xxxx'
     await buttonByText(w, '保存').trigger('click')
     await flushPromises()
@@ -143,8 +143,70 @@ describe('Sites 页面', () => {
     await buttonByText(w, '接入新站点').trigger('click')
     await flushPromises()
     await buttonByText(w, '保存').trigger('click')
-    expect(mocks.warning).toHaveBeenCalledWith('请填写站点名称和 Base URL')
+    await flushPromises()
+    expect(w.text()).toContain('请填写站点名称')
+    expect(w.text()).toContain('请填写 Base URL')
     expect(mocks.api.createSite).not.toHaveBeenCalled()
+  })
+
+  it('空列表首个站点：从可见输入框读取浏览器自动填入的名称和地址',async()=>{
+    mocks.api.listSites.mockResolvedValue({items:[]})
+    const w=await mountSites()
+    await buttonByText(w,'接入新站点').trigger('click')
+    await flushPromises()
+    const name=w.get('input[placeholder*="LLM Go"]').element as HTMLInputElement
+    const url=w.get('input[placeholder="https://api.openai.com/v1"]').element as HTMLInputElement
+    name.value='  LLM Go  '
+    url.value='  https://api.llmgo.net/v1  '
+    await buttonByText(w,'保存').trigger('click')
+    await flushPromises()
+    expect(mocks.api.createSite).toHaveBeenCalledWith(expect.objectContaining({name:'LLM Go',base_url:'https://api.llmgo.net/v1'}))
+  })
+
+  it('区分空名称和误填的用量路径，修正后可正常保存',async()=>{
+    const w=await mountSites()
+    await buttonByText(w,'接入新站点').trigger('click')
+    await flushPromises()
+    const name=w.get('input[placeholder*="LLM Go"]')
+    const url=w.get('input[placeholder="https://api.openai.com/v1"]')
+    await name.setValue('   ')
+    await url.setValue('https://api.llmgo.net/v1/usage?days=30')
+    await buttonByText(w,'保存').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('请填写站点名称')
+    expect(w.text()).toContain('这是用量查询地址')
+    expect(mocks.api.createSite).not.toHaveBeenCalled()
+    await name.setValue('LLM Go')
+    await url.setValue('https://api.llmgo.net/v1')
+    await buttonByText(w,'保存').trigger('click')
+    await flushPromises()
+    expect(mocks.api.createSite).toHaveBeenCalledTimes(1)
+  })
+
+  it('校验或接口失败时保留草稿，重试提交原值，重新打开才清空',async()=>{
+    const w=await mountSites()
+    await buttonByText(w,'接入新站点').trigger('click')
+    await flushPromises()
+    const name=w.get('input[name="site_name"]')
+    const url=w.get('input[name="base_url"]')
+    await name.setValue('飞鱼测试站')
+    await buttonByText(w,'保存').trigger('click')
+    await flushPromises()
+    expect((name.element as HTMLInputElement).value).toBe('飞鱼测试站')
+    expect(w.text()).toContain('请填写 Base URL')
+    await url.setValue('https://api.llmgo.net/v1')
+    mocks.api.createSite.mockRejectedValueOnce(new Error('保存失败'))
+    await buttonByText(w,'保存').trigger('click')
+    await flushPromises()
+    expect((name.element as HTMLInputElement).value).toBe('飞鱼测试站')
+    expect((url.element as HTMLInputElement).value).toBe('https://api.llmgo.net/v1')
+    await buttonByText(w,'保存').trigger('click')
+    await flushPromises()
+    expect(mocks.api.createSite).toHaveBeenCalledTimes(2)
+    expect(mocks.api.createSite.mock.calls[1][0]).toMatchObject({name:'飞鱼测试站',base_url:'https://api.llmgo.net/v1'})
+    await buttonByText(w,'接入新站点').trigger('click')
+    await flushPromises()
+    expect((w.get('input[name="site_name"]').element as HTMLInputElement).value).toBe('')
   })
 
   it('测试连通性 / 同步模型 按钮调用对应接口并提示结果', async () => {

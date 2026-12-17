@@ -57,10 +57,12 @@
       </el-table>
     </div>
 
-    <el-dialog v-model="dialog" :title="form.id ? '编辑站点' : '接入新站点'" width="600px">
-      <el-form label-width="130px">
+    <el-dialog v-model="dialog" :title="form.id ? '编辑站点' : '接入新站点'" width="min(600px, 96vw)">
+      <el-form :key="draftId" label-width="130px" @submit.prevent="save">
         <el-form-item label="站点名称" required>
-          <el-input v-model="form.name" placeholder="例如：OpenAI 官方 / 某中转站" />
+          <input ref="nameInput" class="site-field" name="site_name" aria-label="站点名称"
+            :defaultValue="form.name" :aria-invalid="!!nameError" autocomplete="off" placeholder="给站点起个名字，例如 LLM Go" @input="nameError = ''" />
+          <span v-if="nameError" role="alert">{{ nameError }}</span>
         </el-form-item>
         <el-form-item label="协议">
           <el-select v-model="form.protocol" style="width: 290px">
@@ -74,9 +76,12 @@
           </span>
         </el-form-item>
         <el-form-item label="Base URL" required>
-          <el-input v-model="form.base_url"
+          <input ref="urlInput" class="site-field" name="base_url" aria-label="Base URL"
+            :defaultValue="form.base_url" :aria-invalid="!!urlError" autocomplete="off" spellcheck="false" @input="urlError = ''"
             :placeholder="form.protocol === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1'" />
+          <span v-if="urlError" role="alert">{{ urlError }}</span>
         </el-form-item>
+        <p class="base-hint">填写模型接口根地址（含版本前缀），余额查询路径请在保存后的「余额设置」中填写。</p>
         <el-form-item :label="form.id ? '上游 API Key（留空不改）' : '上游 API Key'">
           <el-input v-model="form.api_key" show-password placeholder="sk-..." />
         </el-form-item>
@@ -128,6 +133,26 @@ const loading = ref(false)
 const saving = ref(false)
 const dialog = ref(false)
 const form = ref<any>({})
+// Each dialog opening starts a fresh draft. The browser owns these two
+// values until save so validation and failed requests never reset typing.
+const draftId = ref(0)
+const nameInput = ref<HTMLInputElement>()
+const urlInput = ref<HTMLInputElement>()
+const nameError = ref('')
+const urlError = ref('')
+
+function validateBaseURL(value: string): string {
+  if (!value) return '请填写 Base URL，灰色示例不会自动提交'
+  const invalid = '请填写以 https:// 或 http:// 开头的完整地址'
+  if (!/^https?:\/\//.test(value)) return invalid
+  try {
+    const url = new URL(value)
+    if (url.username || url.password) return '请勿在地址中填写账号或密钥'
+    if (/\/usage\/?$/.test(url.pathname)) return '这是用量查询地址，请移除 /usage 和查询参数'
+    if (url.search || url.hash) return 'Base URL 不应包含查询参数或页面锚点'
+  } catch { return invalid }
+  return ''
+}
 
 async function load() {
   loading.value = true
@@ -144,25 +169,36 @@ function openCreate() {
     name: '', protocol: 'openai', base_url: '', api_key: '', timeout_ms: 600000, max_concurrency: 0,
     inject_stream_usage: true, enabled: true, note: '',
   }
+  draftId.value++
+  nameError.value = urlError.value = ''
   dialog.value = true
 }
 
 function openEdit(row: any) {
   form.value = { ...row, protocol: row.protocol || 'openai', api_key: '' }
+  draftId.value++
+  nameError.value = urlError.value = ''
   dialog.value = true
 }
 
 async function save() {
-  if (!form.value.name || !form.value.base_url) {
-    ElMessage.warning('请填写站点名称和 Base URL')
+  if (!dialog.value || saving.value) return
+  const draft = draftId.value
+  const name = nameInput.value?.value.trim() || ''
+  const baseURL = urlInput.value?.value.trim() || ''
+  nameError.value = name ? '' : '请填写站点名称，例如 LLM Go'
+  urlError.value = validateBaseURL(baseURL)
+  if (nameError.value || urlError.value) {
+    const first = nameError.value ? nameInput : urlInput
+    first.value?.focus()
     return
   }
   saving.value = true
   try {
     const body: any = {
-      name: form.value.name,
+      name,
       protocol: form.value.protocol || 'openai',
-      base_url: form.value.base_url,
+      base_url: baseURL,
       timeout_ms: form.value.timeout_ms,
       max_concurrency: form.value.max_concurrency,
       // Anthropic 没有 stream_options.include_usage，固定传 false
@@ -175,8 +211,10 @@ async function save() {
     if (form.value.id) await api.updateSite(form.value.id, body)
     else await api.createSite(body)
     ElMessage.success('已保存')
-    dialog.value = false
-    load()
+    if (draft === draftId.value) dialog.value = false
+    await load()
+  } catch {
+    // The API client displays the error. Keep the draft open for correction.
   } finally {
     saving.value = false
   }
@@ -212,3 +250,12 @@ async function remove(row: any) {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.site-field { width:100%; min-width:0; box-sizing:border-box; height:32px; padding:0 11px; color:var(--el-text-color-regular); background:var(--el-fill-color-blank); border:1px solid var(--el-border-color); border-radius:4px; font:inherit; }
+.site-field::placeholder { color:var(--el-text-color-placeholder); }
+.site-field:focus { outline:none; border-color:var(--el-color-primary); }
+.site-field[aria-invalid=true] { border-color:var(--el-color-danger); }
+[role=alert] { color: #b42318; font-size: 13px; line-height: 1.5; margin-top: 4px; }
+.base-hint { margin: 0 0 18px 130px; font-size: 12px; color: #606b7c; line-height: 1.6; }
+</style>

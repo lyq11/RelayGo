@@ -1,16 +1,17 @@
 <template>
   <div class="catalog">
     <template v-if="!guideOnly"><div class="row"><h2>模型广场</h2><input type="search" v-model.trim="search" placeholder="搜索模型或协议" aria-label="搜索模型或协议"></div>
-    <p>美元 / 百万 Token · 已包含账户倍率 {{ rate }}× · 同名模型有多条线路时按实际命中线路结算。可调用范围以当前 Key 的 /models 返回为准。</p>
+    <p>美元 / 百万 Token · 已包含账户倍率 {{ rate }}× · 可调用模型以当前 Key 的 /v1/models 返回为准。</p>
+    <p v-if="filtered.some(m => m.max_price)">价格区间表示不同线路的单价，按实际使用的线路结算。</p>
     <p v-if="busy">正在加载…</p>
     <p v-else-if="failed">模型目录加载失败。<button @click="load">重试</button></p>
     <p v-else-if="!filtered.length">{{ search ? '没有符合条件的模型' : '暂无已定价且可用的模型' }}</p>
     <div class="grid">
-      <section v-for="(m,i) in filtered" :key="i">
+      <section v-for="m in filtered" :key="m.model">
         <div class="row"><b>{{ m.model }}</b><button @click="copy(m.model)">复制名称</button></div>
         <p>{{ m.protocols.join(' · ') }} {{ m.stream ? ' · 流式' : '' }} {{ m.context ? ' · '+fmtInt(m.context)+' 上下文' : '' }}</p>
         <b v-if="m.free">免费</b>
-        <dl v-else><template v-for="(title,k) in labels" :key="k"><dt>{{ title }}</dt><dd>{{ fmtUSD(m.price[k]) }}</dd></template></dl>
+        <dl v-else><template v-for="(title,k) in labels" :key="k"><dt>{{ title }}</dt><dd>{{ fmtUSD(m.price[k]) }}<template v-if="m.max_price?.[k] > m.price[k]"> – {{ fmtUSD(m.max_price[k]) }}</template></dd></template></dl>
         <button @click="choose(m)">查看接入示例 →</button>
       </section>
     </div>
@@ -18,7 +19,7 @@
     <section v-if="guideOnly">
       <p v-if="failed">模型读取失败 <button @click="load">重试</button></p>
       <select v-if="models.length" aria-label="选择模型" v-model="selected" @change="protocol=selected.protocols[0]">
-        <option v-for="(m,i) in models" :key="i" :value="m">{{ m.model }}</option>
+        <option v-for="m in models" :key="m.model" :value="m">{{ m.model }}</option>
       </select>
       <h2>接入指南</h2>
       <p>在「我的 API Key」创建密钥，将密钥放入本机环境变量 RELAYGO_API_KEY。以下示例在 Bash 中运行，实际请求可能产生费用。</p>

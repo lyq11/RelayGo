@@ -27,8 +27,31 @@ type listing struct {
 	Free      bool            `json:"free"`
 	Ready     bool            `json:"ready"`
 	Price     pricing.Prices  `json:"price"`
+	MaxPrice  *pricing.Prices `json:"max_price,omitempty"`
 	Cost      *pricing.Prices `json:"cost,omitempty"`
 	Site      string          `json:"site,omitempty"`
+}
+
+// Customers select a binding, not a target. Combine only its eligible targets.
+func (m *listing) includeTarget(t listing) {
+	if len(t.Protocols) > len(m.Protocols) {
+		// All targets support Chat and Messages, Responses is optional.
+		m.Protocols = t.Protocols
+	}
+	m.Stream = m.Stream || t.Stream
+	m.Context = min(m.Context, t.Context)
+	if m.MaxPrice == nil {
+		if m.Price == t.Price {
+			return
+		}
+		upper := m.Price
+		m.MaxPrice = &upper
+	}
+	lo, hi, p := &m.Price, m.MaxPrice, t.Price
+	lo.In, hi.In = min(lo.In, p.In), max(hi.In, p.In)
+	lo.Out, hi.Out = min(lo.Out, p.Out), max(hi.Out, p.Out)
+	lo.CacheRead, hi.CacheRead = min(lo.CacheRead, p.CacheRead), max(hi.CacheRead, p.CacheRead)
+	lo.CacheWrite, hi.CacheWrite = min(lo.CacheWrite, p.CacheWrite), max(hi.CacheWrite, p.CacheWrite)
 }
 
 func (s *Server) catalog(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
@@ -67,27 +90,36 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request, u *domain.Conso
 			s.internalErr(w, r, err)
 			return
 		}
-		for i := range route.Targets {
-			t := &route.Targets[i]
-			if t.Priority < 0 {
-				continue
-			}
-			q := route.Quote(t, group.Rate)
-			if !admin && !q.Ready() {
-				continue
-			}
-			row := listing{ID: b.ID, Model: b.PublicName, Protocols: []string{"Chat", "Messages"}, Context: t.ContextWindow, Stream: t.SupportsStream, Free: q.Free, Ready: q.Ready(), Price: q.Sale}
-			if t.SiteProtocol != domain.ProtocolAnthropic && t.SupportsResponses {
-				row.Protocols = append(row.Protocols, "Responses")
-			}
-			if admin {
-				row.Cost = &q.Cost
-				row.Site = t.SiteName + " / " + t.UpstreamName
-			}
-			items = append(items, row)
-		}
+		items = appendCatalogRoute(items, route, group.Rate, admin)
 	}
 	writeOK(w, map[string]any{"items": items, "base_url": strings.TrimRight(s.cfg.Console.PublicBaseURL, "/"), "rate_bp": group.Rate})
+}
+
+func appendCatalogRoute(items []listing, route *store.Route, rate int, admin bool) []listing {
+	start := len(items)
+	for i := range route.Targets {
+		t := &route.Targets[i]
+		if t.Priority < 0 {
+			continue
+		}
+		q := route.Quote(t, rate)
+		if !admin && !q.Ready() {
+			continue
+		}
+		row := listing{ID: route.BindingID, Model: route.PublicName, Protocols: []string{"Chat", "Messages"}, Context: t.ContextWindow, Stream: t.SupportsStream, Free: q.Free, Ready: q.Ready(), Price: q.Sale}
+		if t.SiteProtocol != domain.ProtocolAnthropic && t.SupportsResponses {
+			row.Protocols = append(row.Protocols, "Responses")
+		}
+		if admin {
+			row.Cost = &q.Cost
+			row.Site = t.SiteName + " / " + t.UpstreamName
+		} else if len(items) > start {
+			items[start].includeTarget(row)
+			continue
+		}
+		items = append(items, row)
+	}
+	return items
 }
 
 func (s *Server) bill(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
