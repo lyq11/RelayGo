@@ -1,0 +1,59 @@
+# RelayGo · 飞鱼网关配置示例
+# 复制为 config.yaml 后修改；关键项都支持用环境变量覆盖（见 internal/config/config.go）
+#
+# 关于 server.env：
+#   dev  —— 本地开发，跳过生产安全护栏（弱密钥、管理面隔离、TLS 声明都不校验）
+#   prod —— 默认值。强制：强密钥（≥32 位且非占位符）、管理面独立监听且绑定私网/回环、TLS 声明
+# 生产环境请用环境变量注入密钥：MODLES_JWT_SECRET / MODLES_KEY_SECRET / MODLES_DSN
+
+server:
+  allow_registration: false  # 客户自助注册，需提供邮箱
+  addr: ":8080"            # 对外提供 relay(/v1/*)
+  admin_addr: "127.0.0.1:8081"  # 管理面（控制台 /api/* 与静态资源）单独端口；prod 必填且限私网/回环
+  env: "prod"
+  log_level: "info"
+  shutdown_timeout_ms: 15000
+  # TLS：网关自己终止 —— 配好证书；或由前置反代终止并声明 behind_tls_proxy（prod 二者至少其一）
+  tls_cert_file: ""
+  tls_key_file: ""
+  behind_tls_proxy: true        # 由 Nginx/Caddy 等可信入口终止 TLS 时置 true
+  admin_allow_public: false     # 确实需要管理面监听公网地址时才置 true（不建议）
+  # 可信反向代理（IP 或 CIDR）：只有这些对端传来的 X-Forwarded-For 才被采信（登录限流/审计用）
+  trusted_proxies: ["127.0.0.1", "::1"]
+
+db:
+  # 需要 parseTime=true；charset 默认 utf8mb4
+  dsn: "modles:modles_pass@tcp(127.0.0.1:3306)/modles?parseTime=true&loc=Local&charset=utf8mb4"
+  max_open_conns: 50
+  max_idle_conns: 10
+  conn_max_life_ms: 300000
+  auto_migrate: true       # 启动时自动跑 migrations/*.sql（已用 MySQL 咨询锁串行化）；生产建议用 cmd/migrate 独立执行
+
+security:
+  jwt_secret: "please-change-me-to-a-long-random-string"      # 生产必须换成随机强密钥（≥32 位）
+  key_secret: "please-change-me-too-用于加密上游key+哈希下游key"   # 一旦设置后不要改，否则已加密的上游 key 解不开
+  admin_username: "admin"       # 首次启动（无任何用户时）自动创建的管理员
+  admin_password: "change-this-password"   # 留空则随机生成并打印到日志；生产请改密或改用环境变量
+  token_ttl_hours: 168
+
+relay:
+  default_max_output_tokens: 4096   # 请求里没写 max_tokens 时的输出上限（同时写入上游请求，见下）
+  max_body_bytes: 8388608           # 8MB
+  max_response_bytes: 33554432      # 32MB，超过直接报 upstream_response_too_large，不会返回残缺响应
+  stream_line_max_bytes: 4194304    # 单行 SSE 上限 4MB，超过中止流并记录 upstream_line_too_long
+  connect_timeout_ms: 10000
+  default_timeout_ms: 600000        # 10 分钟（上游站点可在站点上单独覆盖）
+  max_retries: 1                    # 最多尝试次数 = 1 + max_retries（上限 10）；只有"连接没建立"的失败和 5xx/429/408 才换上游
+  estimate_chars_per_token: 4       # 预授权估算用的字符/token 比
+  max_total_duration_ms: 600000     # 单个下游请求的总耗时上限（含所有重试）
+
+# 出站安全策略：中转与站点探测共用
+outbound:
+  allow_private: false              # 默认禁止访问回环/内网/链路本地（含云元数据 169.254.169.254）；自建上游才开
+  allow_hosts: []                   # 例外主机（精确、*.suffix 或 *），例如 ["api.openai.com", "*.internal.example.com"]
+  allow_redirects: false            # 是否允许跟随上游 3xx 重定向（默认拒绝）
+
+console:
+  public_base_url: ""  # 客户接入地址，含 /v1，例如 https://api.example.com/v1
+  static_dir: ""                    # 留空则用内嵌的前端构建产物；开发时可填 ../web/dist 走磁盘
+  cors_origins: []                  # 前后端分离开发时填 Vite 地址，如 ["http://localhost:5173"]

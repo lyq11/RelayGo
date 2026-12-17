@@ -1,0 +1,16 @@
+# RelayGo · 飞鱼网关
+
+多模型 API 网关，支持 OpenAI、Anthropic、账户钱包、兑换码和客户自助管理。
+
+本地快速启动需要 Bash、Docker Compose v2、OpenSSL 和 curl。
+
+    bash scripts/deploy.sh
+
+控制台 http://127.0.0.1:8081/ ，OpenAI Base URL http://127.0.0.1:8080/v1 。
+初始用户名 admin，密码见 .env 中的 MODLES_ADMIN_PASSWORD。请保存密钥并备份数据库。
+
+- 完整说明见 [README.md](README.md)
+- 部署与升级见 [DEPLOY.md](DEPLOY.md)
+- 同机 MySQL 8.4 建库脚本见 [init.sql](scripts/mysql/init.sql)
+- 数据表版本迁移见 [migrations](migrations/)
+- 开源许可见 [GNU AGPL v3](LICENSE)

@@ -1,0 +1,36 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: relaygo
+      MYSQL_USER: relaygo
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run bash scripts/deploy.sh first}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -urelaygo relaygo -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    restart: unless-stopped
+  gateway:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MODLES_ENV: dev
+      MODLES_ADDR: ":8080"
+      MODLES_ADMIN_ADDR: ":8081"
+      MODLES_PUBLIC_BASE_URL: "http://127.0.0.1:8080/v1"
+      MODLES_DSN: "relaygo:${MYSQL_PASSWORD:?missing}@tcp(db:3306)/relaygo?parseTime=true&loc=Local&charset=utf8mb4"
+      MODLES_KEY_SECRET: ${MODLES_KEY_SECRET:?missing}
+      MODLES_JWT_SECRET: ${MODLES_JWT_SECRET:?missing}
+      MODLES_ADMIN_PASSWORD: ${MODLES_ADMIN_PASSWORD:?missing}
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    restart: unless-stopped
+volumes:
+  db-data:

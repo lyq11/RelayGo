@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS account_wallets (
+  account_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  balance_micro BIGINT NOT NULL DEFAULT 0,
+  prepaid TINYINT NOT NULL DEFAULT 0,
+  CONSTRAINT fk_wallet_account FOREIGN KEY (account_id) REFERENCES accounts(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS account_ledger (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  account_id BIGINT UNSIGNED NOT NULL,
+  key_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  delta_micro BIGINT NOT NULL,
+  balance_after_micro BIGINT NOT NULL,
+  reason VARCHAR(32) NOT NULL,
+  ref_request_id VARCHAR(64) NOT NULL DEFAULT '',
+  note VARCHAR(255) NOT NULL DEFAULT '',
+  actor VARCHAR(64) NOT NULL DEFAULT '',
+  legacy_key_snapshot TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY idx_account_ledger (account_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,1 @@
+ALTER TABLE binding_targets ADD COLUMN backup TINYINT NOT NULL DEFAULT 0 COMMENT '0 主用，1 备用';

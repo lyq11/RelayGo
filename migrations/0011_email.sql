@@ -1,0 +1,1 @@
+ALTER TABLE console_users ADD COLUMN email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NULL UNIQUE;
