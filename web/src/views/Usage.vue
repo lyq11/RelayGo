@@ -30,6 +30,7 @@
           <button :disabled="busy" @click="initialize">刷新</button>
         </nav>
       </section>
+      <PortalAnnouncement :key="auth.user?.id || auth.user?.username" :market="tab==='模型广场'" />
       <p v-if="busy" role="status">正在查询…</p>
       <p v-else-if="error" role="alert">{{ error }}</p>
       <template v-else-if="totals">
@@ -94,13 +95,20 @@
                 <td>{{ !k.enabled ? '已停用' : k.expires_at && Date.parse(k.expires_at)<=Date.now() ? '已过期' : '已启用' }}</td>
                 <td>{{ fmtTime(k.last_used_at) }}</td>
                 <td><button @click="showRequests(k.id)">查看请求</button>
+                  <button v-if="k.enabled && !k.admin_disabled && (!k.expires_at || Date.parse(k.expires_at)>Date.now())" @click="openImport(k)">导入 CC Switch</button>
                   <span v-if="k.admin_disabled">管理员已停用</span><button v-else :disabled="saving" @click="toggleKey(k)">{{ k.enabled ? '停用' : '启用' }}</button></td>
               </tr></tbody>
             </table>
           </div>
           <p v-else>还没有 API Key，可以创建第一把密钥。</p>
           <dialog ref="dialog" aria-labelledby="keyTitle" @close="clearSecret" @cancel="cancelDialog">
-            <form v-if="!secret" @submit.prevent="createKey">
+            <div v-if="importKey">
+              <h2 id="keyTitle">{{ importKey.name }}</h2>
+              <p>{{ importKey.key_prefix }}…{{ importKey.key_last4 }} · 导入后沿用这把 Key 的权限、限额和有效期。</p>
+              <CCSwitchImport :account="account" :key-id="importKey.id" />
+              <nav><button @click="dialog?.close()">关闭</button></nav>
+            </div>
+            <form v-else-if="!secret" @submit.prevent="createKey">
               <h2 id="keyTitle">创建 API Key</h2>
               <label>名称<input v-model.trim="keyName" required maxlength="64" placeholder="例如：桌面客户端" autocomplete="off"></label>
               <p>新 Key 使用账户余额，可调用范围受账户模型授权和限额约束。</p>
@@ -111,6 +119,7 @@
               <h2 id="keyTitle">请保存你的 API Key</h2>
               <p>关闭后无法再次查看完整密钥。请勿将它发给他人。</p>
               <textarea aria-label="新密钥" readonly :value="secret" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
+              <CCSwitchImport :secret="secret" :account="account" />
               <nav><button @click="copySecret">{{ copyLabel }}</button><button class="action" @click="dialog?.close()">我已保存</button></nav>
             </div>
           </dialog>
@@ -175,6 +184,8 @@ import { ElMessage } from '../element'
 import Landing from './Landing.vue'
 import Profile from './Profile.vue'
 import ModelCatalog from '../components/ModelCatalog.vue'
+import CCSwitchImport from '../components/CCSwitchImport.vue'
+import PortalAnnouncement from '../components/PortalAnnouncement.vue'
 import CustomerBill from '../components/CustomerBill.vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
@@ -256,6 +267,13 @@ const size = 10
 const logCount = ref(0), page = ref(1), keyId = ref(0), status = ref('')
 const logsBusy = ref(false), logsError = ref(false), until = ref('')
 const saving = ref(false), dialog = ref<HTMLDialogElement>()
+const importKey=ref<KeyRow>()
+function openImport(k:KeyRow){
+  clearSecret()
+  importKey.value=k
+  dialog.value?.showModal()
+}
+watch(tab,clearSecret)
 const keyName = ref(''), secret = ref(''), copyLabel = ref('复制密钥')
 let logVersion = 0
 
@@ -289,6 +307,7 @@ function showRequests(id:number) {
   fetchLogs(1)
 }
 function clearSecret() {
+  importKey.value=undefined
   keyName.value = ''
   secret.value = ''
   copyLabel.value = '复制密钥'

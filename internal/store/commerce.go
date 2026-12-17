@@ -12,6 +12,7 @@ import (
 const StandardRate = 10000
 
 type PriceSnapshot struct {
+	Period string `json:",omitempty"`
 	RateBP int
 	Sale   pricing.Prices
 	Cost   pricing.Prices
@@ -44,7 +45,7 @@ func (r *Route) Quote(t *RouteTarget, bp int) PriceSnapshot {
 		bp = StandardRate
 	}
 	cost := pricing.Prices{In: t.PriceInMicro, Out: t.PriceOutMicro, CacheRead: t.PriceCacheRead, CacheWrite: t.PriceCacheWrite}
-	quote := PriceSnapshot{RateBP: bp, Cost: cost, Free: r.Free}
+	quote := PriceSnapshot{RateBP: bp, Cost: cost, Free: r.Free, Period: r.Period}
 	if r.Free {
 		return quote
 	}

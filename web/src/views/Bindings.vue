@@ -2,7 +2,11 @@
   <div class="page">
     <div class="page-header">
       <div class="page-title">绑定层（对外模型分发）</div>
-      <el-button type="primary" @click="openCreate"><el-icon><Plus /></el-icon>新建绑定</el-button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <AnnouncementEditor />
+        <ReferencePrices :bindings="items" />
+        <el-button type="primary" @click="openCreate"><el-icon><Plus /></el-icon>新建绑定</el-button>
+      </div>
     </div>
 
     <el-alert type="info" :closable="false" style="margin-bottom: 12px">
@@ -90,7 +94,10 @@
           </template>
         </el-table-column>
         <el-table-column label="对外模型名" min-width="170">
-          <template #default="{ row }"><span class="mono" style="font-weight: 600">{{ row.public_name }}</span></template>
+          <template #default="{ row }"><ModelLogo :name="row.public_name" :category="row.category" :logo="row.logo" :size="21"/> <span class="mono" style="font-weight: 600">{{ row.public_name }}</span></template>
+        </el-table-column>
+        <el-table-column label="广场分类" min-width="110" show-overflow-tooltip>
+          <template #default="{row}">{{ modelCategory(row.public_name,row.category) }}</template>
         </el-table-column>
         <el-table-column prop="description" label="说明" min-width="140" show-overflow-tooltip />
         <el-table-column label="策略" width="110">
@@ -120,9 +127,10 @@
             <el-switch :model-value="row.enabled" @change="(v: boolean) => toggle(row, v)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+            <el-button link type="primary" size="small" @click="periodEditor?.open(row)">分时定价</el-button>
             <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -134,6 +142,22 @@
       <el-form label-width="160px">
         <el-form-item label="对外模型名" required>
           <el-input v-model="form.public_name" placeholder="下游请求里的 model 字段，如 gpt-4o / my-fast-model" />
+        </el-form-item>
+        <el-form-item label="模型广场分类">
+          <el-select v-model="form.category" filterable allow-create default-first-option clearable
+            :placeholder="'自动识别 · '+modelCategory(form.public_name)" style="width:100%">
+            <el-option v-for="name in categories" :key="name" :label="name" :value="name" />
+          </el-select>
+          <small class="muted">选择已有分类，或输入自定义分类后按回车。清空后按对外模型名自动识别。</small>
+        </el-form-item>
+        <el-form-item label="模型 Logo">
+          <div style="display:flex;align-items:center;gap:10px">
+            <ModelLogo :name="form.public_name" :category="form.category" :logo="form.logo" :size="36"/>
+            <input ref="logoFile" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="uploadLogo">
+            <el-button :loading="readingLogo" @click="logoFile?.click()">上传 Logo</el-button>
+            <el-button v-if="form.logo" link :disabled="readingLogo" @click="form.logo=''">恢复默认</el-button>
+          </div>
+          <small class="muted" style="width:100%">PNG、JPG 或 WebP，最大 2 MB。未上传时按模型系列显示。</small>
         </el-form-item>
         <el-form-item label="说明">
           <el-input v-model="form.description" />
@@ -181,6 +205,7 @@
     </el-dialog>
 
     <!-- 添加目标 -->
+    <PriceWindows ref="periodEditor" />
     <el-dialog v-model="targetDialog" :title="targetForm.backup ? '添加备用目标' : '添加主用目标'" width="520px">
       <el-form label-width="130px">
         <el-form-item label="上游模型" required>
@@ -205,12 +230,47 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { modelCategory } from '../utils/modelCategory'
+import ModelLogo from '../components/ModelLogo.vue'
+import ReferencePrices from '../components/ReferencePrices.vue'
+import AnnouncementEditor from '../components/AnnouncementEditor.vue'
+import PriceWindows from '../components/PriceWindows.vue'
+const periodEditor=ref<InstanceType<typeof PriceWindows>>()
 import { ElMessage, ElMessageBox } from '../element'
 import { api } from '../api/client'
 import { fmtInt, fmtUSD, fromMicro, toMicro } from '../utils/format'
 
 const items = ref<any[]>([])
+const logoFile=ref<HTMLInputElement>()
+const readingLogo=ref(false)
+async function uploadLogo(event:Event){
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024){
+    ElMessage.warning('请选择不超过 2 MB 的 PNG、JPG 或 WebP 图片')
+    return
+  }
+  const draft=form.value
+  readingLogo.value=true
+  try{
+    const image=await createImageBitmap(file)
+    try{
+      const canvas=document.createElement('canvas')
+      canvas.width=canvas.height=96
+      const scale=96/Math.max(image.width,image.height)
+      const width=image.width*scale,height=image.height*scale
+      const ctx=canvas.getContext('2d')
+      if(!ctx)throw new Error()
+      ctx.drawImage(image,(96-width)/2,(96-height)/2,width,height)
+      draft.logo=canvas.toDataURL('image/png')
+    }finally{ image.close() }
+  }catch{ElMessage.error('无法读取 Logo，请换一张图片')}
+  finally{readingLogo.value=false}
+}
+const categories = computed(()=>[...new Set(items.value.map(m=>modelCategory(m.public_name,m.category)))])
 const siteModels = ref<any[]>([])
 const groups = [{ name: '主用组', backup: false }, { name: '备用组', backup: true }]
 type Observation = { state: string; detail: string; checked_at: string; latency_ms: number }
@@ -271,7 +331,7 @@ async function load() {
 
 function openCreate() {
   form.value = {
-    public_name: '', description: '', strategy: 'priority', rpm_limit: 0, tpm_limit: 0,
+    public_name: '', category: '', description: '', strategy: 'priority', rpm_limit: 0, tpm_limit: 0,
     max_output_tokens_cap: 1024, enabled: true, price_in_usd: 0, price_out_usd: 0, price_cache_read_usd: 0, price_cache_write_usd: 0,
   }
   priceOverride.value = false
@@ -304,6 +364,7 @@ function confirmPrice(binding:any, models:any[]) {
 }
 
 async function save() {
+  if(readingLogo.value){ElMessage.warning('请等待 Logo 处理完成');return}
   if (!form.value.public_name) {
     ElMessage.warning('请填写对外模型名')
     return
@@ -312,6 +373,8 @@ async function save() {
   try {
     const body: any = {
       public_name: form.value.public_name,
+      category: form.value.category?.trim() || '',
+      logo: form.value.logo || '',
       description: form.value.description || '',
       strategy: form.value.strategy,
       rpm_limit: form.value.rpm_limit || 0,

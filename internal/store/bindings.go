@@ -9,14 +9,14 @@ import (
 	"modles/internal/domain"
 )
 
-const bindingCols = `id, public_name, description, strategy, price_in_micro, price_out_micro,
+const bindingCols = `id, public_name, category, COALESCE(logo,''), description, strategy, price_in_micro, price_out_micro,
 	price_cache_read_micro, price_cache_write_micro, rpm_limit, tpm_limit, max_output_tokens_cap,
 	enabled, created_at, updated_at`
 
 func scanBinding(sc interface{ Scan(...any) error }) (*domain.Binding, error) {
 	var b domain.Binding
 	var pi, po, pcr, pcw sql.NullInt64
-	if err := sc.Scan(&b.ID, &b.PublicName, &b.Description, &b.Strategy, &pi, &po, &pcr, &pcw,
+	if err := sc.Scan(&b.ID, &b.PublicName, &b.Category, &b.Logo, &b.Description, &b.Strategy, &pi, &po, &pcr, &pcw,
 		&b.RPMLimit, &b.TPMLimit, &b.MaxOutputTokensCap, &b.Enabled, &b.CreatedAt, &b.UpdatedAt); err != nil {
 		return nil, err
 	}
@@ -45,11 +45,11 @@ func (s *Store) CreateBinding(ctx context.Context, b *domain.Binding) error {
 	}
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO bindings (public_name, description, strategy, price_in_micro, price_out_micro,
-		 price_cache_read_micro, price_cache_write_micro, rpm_limit, tpm_limit, max_output_tokens_cap, enabled)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 price_cache_read_micro, price_cache_write_micro, rpm_limit, tpm_limit, max_output_tokens_cap, enabled, category, logo)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		b.PublicName, b.Description, b.Strategy, nullInt64(b.PriceInMicro), nullInt64(b.PriceOutMicro),
 		nullInt64(b.PriceCacheReadMicro), nullInt64(b.PriceCacheWriteMicro), b.RPMLimit, b.TPMLimit,
-		b.MaxOutputTokensCap, b2i(b.Enabled))
+		b.MaxOutputTokensCap, b2i(b.Enabled), b.Category, b.Logo)
 	if err != nil {
 		return err
 	}
@@ -60,11 +60,11 @@ func (s *Store) CreateBinding(ctx context.Context, b *domain.Binding) error {
 func (s *Store) UpdateBinding(ctx context.Context, b *domain.Binding) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE bindings SET public_name=?, description=?, strategy=?, price_in_micro=?, price_out_micro=?,
-		 price_cache_read_micro=?, price_cache_write_micro=?, rpm_limit=?, tpm_limit=?, max_output_tokens_cap=?, enabled=?
+		 price_cache_read_micro=?, price_cache_write_micro=?, rpm_limit=?, tpm_limit=?, max_output_tokens_cap=?, enabled=?, category=?,logo=?
 		 WHERE id=?`,
 		b.PublicName, b.Description, b.Strategy, nullInt64(b.PriceInMicro), nullInt64(b.PriceOutMicro),
 		nullInt64(b.PriceCacheReadMicro), nullInt64(b.PriceCacheWriteMicro), b.RPMLimit, b.TPMLimit,
-		b.MaxOutputTokensCap, b2i(b.Enabled), b.ID)
+		b.MaxOutputTokensCap, b2i(b.Enabled), b.Category, b.Logo, b.ID)
 	return err
 }
 
@@ -211,6 +211,8 @@ type RouteTarget struct {
 
 // Route 是某个对外模型（绑定）的路由视图。
 type Route struct {
+	Windows            []PriceWindow
+	Period             string
 	Free               bool
 	BindingID          int64
 	PublicName         string
@@ -230,16 +232,26 @@ type Route struct {
 func (s *Store) LoadRoute(ctx context.Context, publicName string) (*Route, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, public_name, strategy, enabled, price_in_micro, price_out_micro,
-		 price_cache_read_micro, price_cache_write_micro, rpm_limit, tpm_limit, max_output_tokens_cap, EXISTS(SELECT 1 FROM free_bindings f WHERE f.binding_id=bindings.id)
+		 price_cache_read_micro, price_cache_write_micro, rpm_limit, tpm_limit, max_output_tokens_cap, EXISTS(SELECT 1 FROM free_bindings f WHERE f.binding_id=bindings.id),
+		 (SELECT windows_json FROM binding_price_windows WHERE binding_id=bindings.id)
 		 FROM bindings WHERE public_name = ?`, publicName)
 	var r Route
+	var windows []byte
 	var pi, po, pcr, pcw sql.NullInt64
 	if err := row.Scan(&r.BindingID, &r.PublicName, &r.Strategy, &r.Enabled, &pi, &po, &pcr, &pcw,
-		&r.RPMLimit, &r.TPMLimit, &r.MaxOutputTokensCap, &r.Free); err != nil {
+		&r.RPMLimit, &r.TPMLimit, &r.MaxOutputTokensCap, &r.Free, &windows); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if len(windows) > 0 {
+		if err := json.Unmarshal(windows, &r.Windows); err != nil {
+			return nil, err
+		}
+		if err := ValidateWindows(r.Windows); err != nil {
+			return nil, err
+		}
 	}
 	if pi.Valid {
 		v := pi.Int64

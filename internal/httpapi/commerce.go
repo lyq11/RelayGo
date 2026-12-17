@@ -7,10 +7,15 @@ import (
 	"modles/internal/store"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func (s *Server) registerCommerce(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/catalog", s.authed(false, s.catalog))
+	m.HandleFunc("GET /api/v1/bindings/{id}/price-windows", s.authed(true, s.priceWindows))
+	m.HandleFunc("PUT /api/v1/bindings/{id}/price-windows", s.authed(true, s.priceWindows))
+	m.HandleFunc("GET /api/v1/reference-prices", s.authed(true, s.referencePrices))
+	m.HandleFunc("POST /api/v1/reference-prices", s.authed(true, s.referencePrices))
 	m.HandleFunc("GET /api/v1/bills/{id}", s.authed(false, s.bill))
 	m.HandleFunc("GET /api/v1/profit", s.authed(true, s.profit))
 	m.HandleFunc("GET /api/v1/pricing-groups", s.authed(true, s.groups))
@@ -19,17 +24,24 @@ func (s *Server) registerCommerce(m *http.ServeMux) {
 }
 
 type listing struct {
-	ID        int64           `json:"id"`
-	Model     string          `json:"model"`
-	Protocols []string        `json:"protocols"`
-	Context   int             `json:"context"`
-	Stream    bool            `json:"stream"`
-	Free      bool            `json:"free"`
-	Ready     bool            `json:"ready"`
-	Price     pricing.Prices  `json:"price"`
-	MaxPrice  *pricing.Prices `json:"max_price,omitempty"`
-	Cost      *pricing.Prices `json:"cost,omitempty"`
-	Site      string          `json:"site,omitempty"`
+	Logo       string              `json:"logo,omitempty"`
+	Category   string              `json:"category,omitempty"`
+	Period     string              `json:"period,omitempty"`
+	Windows    []store.PriceWindow `json:"windows,omitempty"`
+	Regular    *pricing.Prices     `json:"regular_price,omitempty"`
+	RegularMax *pricing.Prices     `json:"regular_max_price,omitempty"`
+	ID         int64               `json:"id"`
+	Model      string              `json:"model"`
+	Protocols  []string            `json:"protocols"`
+	Context    int                 `json:"context"`
+	Stream     bool                `json:"stream"`
+	Free       bool                `json:"free"`
+	Ready      bool                `json:"ready"`
+	Price      pricing.Prices      `json:"price"`
+	MaxPrice   *pricing.Prices     `json:"max_price,omitempty"`
+	Reference  *pricing.Prices     `json:"reference_price,omitempty"`
+	Cost       *pricing.Prices     `json:"cost,omitempty"`
+	Site       string              `json:"site,omitempty"`
 }
 
 // Customers select a binding, not a target. Combine only its eligible targets.
@@ -67,6 +79,11 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request, u *domain.Conso
 		s.internalErr(w, r, err)
 		return
 	}
+	references, err := s.st.ReferencePrices(ctx)
+	if err != nil {
+		s.internalErr(w, r, err)
+		return
+	}
 	var items = []listing{}
 	admin := u.Role == domain.RoleAdmin && queryStr(r, "manage") == "1"
 	var policy domain.AccessPolicy
@@ -78,6 +95,7 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request, u *domain.Conso
 		}
 		policy = a.Policy
 	}
+	at := time.Now()
 	for _, b := range bindings {
 		if !policy.Allows(b.ID) {
 			continue
@@ -90,9 +108,100 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request, u *domain.Conso
 			s.internalErr(w, r, err)
 			return
 		}
-		items = appendCatalogRoute(items, route, group.Rate, admin)
+		start := len(items)
+		active := route.At(at)
+		items = appendCatalogRoute(items, active, group.Rate, admin)
+		for i := start; i < len(items); i++ {
+			items[i].Reference = references[b.ID]
+			items[i].Category = b.Category
+			items[i].Logo = b.Logo
+			items[i].Period = active.Period
+			if !admin && !route.Free && len(route.Windows) > 0 {
+				for _, w := range route.Windows {
+					items[i].Windows = append(items[i].Windows, w.ForAccount(group.Rate))
+				}
+				if regular := appendCatalogRoute(nil, route, group.Rate, false); len(regular) > 0 {
+					items[i].Regular = &regular[0].Price
+					items[i].RegularMax = regular[0].MaxPrice
+				}
+			}
+		}
 	}
-	writeOK(w, map[string]any{"items": items, "base_url": strings.TrimRight(s.cfg.Console.PublicBaseURL, "/"), "rate_bp": group.Rate})
+	writeOK(w, map[string]any{"items": items, "base_url": strings.TrimRight(s.cfg.Console.PublicBaseURL, "/"), "rate_bp": group.Rate, "server_ms": at.UnixMilli()})
+}
+
+func (s *Server) priceWindows(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeErr(w, 400, "invalid_request", "无效绑定")
+		return
+	}
+	b, err := s.st.GetBinding(r.Context(), id)
+	if err != nil {
+		s.handleStoreErr(w, r, err, "绑定")
+		return
+	}
+	if r.Method == http.MethodGet {
+		route, err := s.st.LoadRoute(r.Context(), b.PublicName)
+		if err != nil {
+			s.handleStoreErr(w, r, err, "绑定")
+			return
+		}
+		writeOK(w, map[string]any{"windows": route.Windows})
+		return
+	}
+	var req struct {
+		Windows []store.PriceWindow `json:"windows"`
+	}
+	if decodeJSON(r, &req) != nil || req.Windows == nil {
+		writeErr(w, 400, "invalid_request", "请提交完整时段列表")
+		return
+	}
+	if err := store.ValidateWindows(req.Windows); err != nil {
+		writeErr(w, 400, "invalid_request", err.Error())
+		return
+	}
+	if err := s.st.SetPriceWindows(r.Context(), id, req.Windows); err != nil {
+		s.handleStoreErr(w, r, err, "绑定")
+		return
+	}
+	s.audit(r, u, "price_windows", "binding", id, fmt.Sprintf("%s 设置 %d 个时段", b.PublicName, len(req.Windows)))
+	writeOK(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) referencePrices(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
+	if r.Method == http.MethodGet {
+		prices, err := s.st.ReferencePrices(r.Context())
+		if err != nil {
+			s.internalErr(w, r, err)
+			return
+		}
+		writeOK(w, map[string]any{"prices": prices})
+		return
+	}
+	var req struct {
+		Items []store.ReferencePrice `json:"items"`
+	}
+	if decodeJSON(r, &req) != nil || len(req.Items) == 0 || len(req.Items) > 1000 {
+		writeErr(w, 400, "invalid_request", "请提交 1 到 1000 条官方价记录")
+		return
+	}
+	seen := map[int64]bool{}
+	for _, item := range req.Items {
+		p := item.Price
+		if item.ID <= 0 || item.Model == "" || seen[item.ID] || p == nil ||
+			min(p.In, p.Out, p.CacheRead, p.CacheWrite) < 0 || max(p.In, p.Out, p.CacheRead, p.CacheWrite) > 9007199254740991 {
+			writeErr(w, 400, "invalid_request", "模型重复或官方价格无效")
+			return
+		}
+		seen[item.ID] = true
+	}
+	if err := s.st.SetReferencePrices(r.Context(), req.Items); err != nil {
+		s.handleStoreErr(w, r, err, "模型绑定")
+		return
+	}
+	s.audit(r, u, "reference_prices", "binding", 0, fmt.Sprintf("更新 %d 个模型的官方价", len(req.Items)))
+	writeOK(w, map[string]any{"updated": len(req.Items)})
 }
 
 func appendCatalogRoute(items []listing, route *store.Route, rate int, admin bool) []listing {
@@ -156,6 +265,7 @@ func (s *Server) bill(w http.ResponseWriter, r *http.Request, u *domain.ConsoleU
 		add("输出", l.CompletionTokens, p.Out)
 		out["parts"] = parts
 		out["rate_bp"] = q.RateBP
+		out["period"] = q.Period
 		if u.Role == domain.RoleAdmin && q.KnownCost() {
 			out["cost"] = l.CostMicro
 			out["profit"] = l.ChargedMicro - l.CostMicro

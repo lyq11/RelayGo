@@ -2,11 +2,39 @@ package relay
 
 import (
 	"context"
+	"modles/internal/pricing"
 	"modles/internal/store"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestTimedSaleSnapshot(t *testing.T) {
+	e := newTestEnv(t)
+	e.makeKeyPrepaid(t, 100000)
+	ctx := context.Background()
+	p := pricing.Prices{In: 500000, Out: 1000000, CacheRead: 50000, CacheWrite: 625000}
+	w := []store.PriceWindow{{Start: "23:00", End: "07:00", Price: p}, {Start: "07:00", End: "23:00", Price: p}}
+	if err := e.st.SetPriceWindows(ctx, e.bindingID, w); err != nil {
+		t.Fatal(err)
+	}
+	resp, raw := e.post("/v1/responses", map[string]any{"model": "my-gpt-4o", "input": "hello", "stream": true})
+	if resp.StatusCode != 200 {
+		t.Fatal(string(raw))
+	}
+	l := e.waitLogs(1)[0]
+	if l.CostMicro != 104 || l.ChargedMicro != 52 {
+		t.Fatal(l)
+	}
+	checkCharges(t, e, 100000, 1, 52)
+	if err := e.st.SetPriceWindows(ctx, e.bindingID, nil); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := e.st.Snapshot(ctx, l.RequestID)
+	if err != nil || snap == nil || snap.Sale != p || snap.Period == "" {
+		t.Fatalf("%+v %v", snap, err)
+	}
+}
 
 func TestCommercePriceGate(t *testing.T) {
 	e := newTestEnv(t)

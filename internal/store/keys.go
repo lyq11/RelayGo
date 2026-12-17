@@ -244,6 +244,9 @@ func (s *Store) ListKeys(ctx context.Context, accountID int64, keyword string) (
 
 // GetKeyByHash 供 relay 鉴权使用，同时返回账户状态。
 func (s *Store) GetKeyByHash(ctx context.Context, hash string) (*domain.APIKey, int, error) {
+	if hash == "" {
+		return nil, 0, ErrNotFound
+	}
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+keyCols+`, COALESCE(a.status, 0),COALESCE(g.rate_bp,10000),a.access_policy FROM api_keys k`+keyJoins+` LEFT JOIN account_pricing ap ON ap.account_id=k.account_id LEFT JOIN pricing_groups g ON g.id=ap.group_id WHERE k.key_hash = ?`, hash)
 	var k domain.APIKey

@@ -348,7 +348,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 		t.fail(w, http.StatusUnauthorized, "invalid_api_key", "缺少 API Key（请用 Authorization: Bearer sk-...）")
 		return
 	}
-	key, accountStatus, err := s.st.GetKeyByHash(ctx, auth.HashAPIKey(s.pepper, secret))
+	key, accountStatus, err := s.st.GetKeyByHash(ctx, auth.LookupAPIKeyHash(s.pepper, secret))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			t.fail(w, http.StatusUnauthorized, "invalid_api_key", "API Key 无效")
@@ -427,6 +427,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, endpoint st
 		t.fail(w, http.StatusForbidden, "model_not_allowed", fmt.Sprintf("该 API Key 未被授权使用模型 %s", model))
 		return
 	}
+	route = route.At(start)
 	t.route = route
 
 	// ⑤ RPM 限流
@@ -928,7 +929,7 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 		writeAnthropicError(w, http.StatusUnauthorized, "invalid_api_key", "缺少 API Key")
 		return
 	}
-	key, accountStatus, err := s.st.GetKeyByHash(r.Context(), auth.HashAPIKey(s.pepper, secret))
+	key, accountStatus, err := s.st.GetKeyByHash(r.Context(), auth.LookupAPIKeyHash(s.pepper, secret))
 	if err != nil {
 		writeAnthropicError(w, http.StatusUnauthorized, "invalid_api_key", "API Key 无效")
 		return
@@ -956,7 +957,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusUnauthorized, "invalid_api_key", "缺少 API Key")
 		return
 	}
-	key, accountStatus, err := s.st.GetKeyByHash(r.Context(), auth.HashAPIKey(s.pepper, secret))
+	key, accountStatus, err := s.st.GetKeyByHash(r.Context(), auth.LookupAPIKeyHash(s.pepper, secret))
 	if err != nil {
 		writeOpenAIError(w, http.StatusUnauthorized, "invalid_api_key", "API Key 无效")
 		return
@@ -975,6 +976,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := make([]map[string]any, 0, len(bindings))
+	at := time.Now()
 	for _, b := range bindings {
 		if !b.Enabled {
 			continue
@@ -986,6 +988,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
+		route = route.At(at)
 		ready := false
 		for i := range route.Targets {
 			target := &route.Targets[i]
@@ -1146,7 +1149,7 @@ func (s *Server) handleBalance(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, 401, "invalid_api_key", "缺少 API Key")
 		return
 	}
-	key, status, err := s.st.GetKeyByHash(r.Context(), auth.HashAPIKey(s.pepper, secret))
+	key, status, err := s.st.GetKeyByHash(r.Context(), auth.LookupAPIKeyHash(s.pepper, secret))
 	if err != nil {
 		writeOpenAIError(w, 401, "invalid_api_key", "API Key 无效")
 		return

@@ -122,6 +122,39 @@ func (s *Server) loadOwnedKey(w http.ResponseWriter, r *http.Request, u *domain.
 	return k
 }
 
+func (s *Server) handleSwitchCredential(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
+	w.Header().Set("Cache-Control", "no-store")
+	if u.Role != domain.RoleAccount || u.AccountID == nil {
+		writeErr(w, 403, "forbidden", "仅账户用户可导入自己的密钥")
+		return
+	}
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeErr(w, 400, "invalid_request", "非法的 Key id")
+		return
+	}
+	k := s.loadOwnedKey(w, r, u, id)
+	if k == nil {
+		return
+	}
+	account, err := s.st.GetAccount(r.Context(), k.AccountID)
+	if err != nil {
+		s.handleStoreErr(w, r, err, "账户")
+		return
+	}
+	if account.Status != 1 || !k.Enabled || k.AdminDisabled || (k.ExpiresAt != nil && !k.ExpiresAt.After(time.Now())) {
+		writeErr(w, 403, "key_unavailable", "账户或密钥不可用")
+		return
+	}
+	token, err := auth.SwitchCredential(s.pepper, k.KeyHash)
+	if err != nil {
+		s.internalErr(w, r, err)
+		return
+	}
+	s.audit(r, u, "cc_switch_import", "key", id, "")
+	writeOK(w, map[string]string{"credential": token})
+}
+
 func (s *Server) handleUpdateKey(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
 	id, err := pathID(r, "id")
 	if err != nil {

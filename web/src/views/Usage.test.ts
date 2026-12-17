@@ -5,6 +5,8 @@ import Usage from './Usage.vue'
 import { api } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 vi.mock('../api/client', () => ({ api: {
+  announcement:vi.fn(async()=>({published:false})),
+  readAnnouncement:vi.fn(),
   registration:vi.fn(async()=>({enabled:true})),
   register:vi.fn(async()=>({})),
   redeem:vi.fn(async()=>({balance_micro:11234567,amount_micro:10000000,ledger_id:88})),
@@ -13,6 +15,7 @@ vi.mock('../api/client', () => ({ api: {
   statsTimeseries: vi.fn(async () => ({points: [{bucket:'2026-12-17',requests:4}]})),
   listAccounts: vi.fn(),
   listKeys: vi.fn(async () => ({items:[]})),
+  catalog: vi.fn(async()=>({base_url:'https://gateway.example/v1',items:[{model:'test',stream:true,protocols:['Messages']}]})),
   listLogs: vi.fn(async () => ({total:1,items:[{id:1,request_id:'req_sample',requested_model:'sample-model',status_code:200,created_at:'2026-12-17T11:00:00'}]})),
   createKey: vi.fn(async () => ({key:'example-once',data:{id:9,name:'Desktop',key_prefix:'demo',key_last4:'1234',enabled:true}}))
 } }))
@@ -71,8 +74,15 @@ it('creates a key for its account and filters request history by key', async () 
   await flushPromises()
   expect(api.createKey).toHaveBeenCalledWith({account_id:7,name:'Desktop'})
   expect(dialog.get('textarea').element.value).toBe('example-once')
+  expect(dialog.get('[aria-label="导入目标"]').text()).toBe('Claude Code')
+  expect(dialog.get('.cc button').attributes('disabled')).toBeUndefined()
   await dialog.trigger('close')
   expect(page.find('textarea').exists()).toBe(false)
+  await page.get('tbody button:nth-child(2)').trigger('click')
+  await flushPromises()
+  expect(dialog.text()).toContain('demo…1234')
+  expect(dialog.find('input').exists()).toBe(false)
+  expect(dialog.get('.cc button').attributes('disabled')).toBeUndefined()
   expect(page.text()).toContain('demo…1234')
   await page.get('td button').trigger('click')
   await flushPromises()

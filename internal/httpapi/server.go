@@ -62,6 +62,9 @@ type apiHandler func(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUs
 // Register 注册控制台 API 路由。
 func (s *Server) Register(mux *http.ServeMux) {
 	s.registerCommerce(mux)
+	mux.HandleFunc("GET /api/v1/announcement", s.authed(false, s.announcement))
+	mux.HandleFunc("PUT /api/v1/announcement", s.authed(true, s.publishAnnouncement))
+	mux.HandleFunc("POST /api/v1/announcement/read", s.authed(false, s.readAnnouncement))
 	s.registerBalances(mux)
 	// 认证
 	mux.HandleFunc("GET /api/v1/auth/registration", func(w http.ResponseWriter, r *http.Request) {
@@ -114,6 +117,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// 下游 API Key
 	mux.HandleFunc("GET /api/v1/keys", s.authed(false, s.handleListKeys))
 	mux.HandleFunc("POST /api/v1/keys", s.authed(false, s.handleCreateKey))
+	mux.HandleFunc("POST /api/v1/keys/{id}/cc-switch", s.authed(false, s.handleSwitchCredential))
 	mux.HandleFunc("PUT /api/v1/keys/{id}", s.authed(false, s.handleUpdateKey))
 	mux.HandleFunc("DELETE /api/v1/keys/{id}", s.authed(false, s.handleDeleteKey))
 	mux.HandleFunc("POST /api/v1/vouchers", s.authed(true, s.issueVouchers))

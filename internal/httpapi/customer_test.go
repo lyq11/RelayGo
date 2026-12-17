@@ -91,6 +91,15 @@ func TestCustomerSelfService(t *testing.T) {
 			}
 		}
 		url := fmt.Sprintf("%s/api/v1/keys/%d", ts.URL, keys[i])
+		if code, _ := apiDo(t, "POST", url+"/cc-switch", tokens[1-i], nil); code != 403 {
+			t.Fatalf("cross-account switch import: %d", code)
+		}
+		code, issued := apiDo(t, "POST", url+"/cc-switch", token, nil)
+		credential, _ := issued["credential"].(string)
+		k, _, err := st.GetKeyByHash(ctx, auth.LookupAPIKeyHash(srv.pepper, credential))
+		if code != 200 || err != nil || k.ID != keys[i] || credential == "" {
+			t.Fatalf("wrong switch import: %d %v", code, err)
+		}
 		if code, _ := apiDo(t, "PUT", url, token, map[string]string{"name": "  "}); code != 400 {
 			t.Fatalf("blank name: %d", code)
 		}
@@ -105,6 +114,9 @@ func TestCustomerSelfService(t *testing.T) {
 		}
 		if code, _ := apiDo(t, "PUT", url, token, map[string]bool{"enabled": false}); code != 200 {
 			t.Fatalf("disable: %d", code)
+		}
+		if code, _ := apiDo(t, "POST", url+"/cc-switch", token, nil); code != 403 {
+			t.Fatalf("disabled switch import: %d", code)
 		}
 	}
 }

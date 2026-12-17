@@ -1,0 +1,1 @@
+ALTER TABLE bindings ADD COLUMN logo TEXT NULL COMMENT '自定义模型图标 PNG data URL';

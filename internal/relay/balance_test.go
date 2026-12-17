@@ -5,7 +5,42 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"modles/internal/auth"
 )
+
+func TestSwitchCredential(t *testing.T) {
+	e := newTestEnv(t)
+	pepper := testConfig().Security.KeySecret
+	hash := auth.HashAPIKey(pepper, e.keySecret)
+	token, err := auth.SwitchCredential(pepper, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(secret string, want int) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", e.httpServer.URL+"/v1/models", nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("got %d want %d", resp.StatusCode, want)
+		}
+	}
+	check(token, 200)
+	check(e.keySecret, 200)
+	bad := []byte(token)
+	bad[20] ^= 1
+	check(string(bad), 401)
+	if _, err = e.st.DB().Exec("UPDATE api_keys SET enabled=0 WHERE id=?", e.keyID); err != nil {
+		t.Fatal(err)
+	}
+	check(token, 403)
+	check(e.keySecret, 403)
+}
 
 func TestMyBalance(t *testing.T) {
 	e := newTestEnv(t)

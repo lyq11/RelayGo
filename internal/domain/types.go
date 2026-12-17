@@ -100,6 +100,8 @@ type SiteModel struct {
 }
 
 type Binding struct {
+	Logo                 string          `json:"logo,omitempty"`
+	Category             string          `json:"category"`
 	ID                   int64           `json:"id"`
 	PublicName           string          `json:"public_name"`
 	Description          string          `json:"description"`

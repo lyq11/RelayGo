@@ -1,7 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image/png"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"modles/internal/domain"
 )
@@ -18,17 +23,66 @@ func (s *Server) handleListBindings(w http.ResponseWriter, r *http.Request, u *d
 }
 
 type bindingReq struct {
-	PublicName           string `json:"public_name"`
-	Description          string `json:"description"`
-	Strategy             string `json:"strategy"`
-	PriceInMicro         *int64 `json:"price_in_micro"`
-	PriceOutMicro        *int64 `json:"price_out_micro"`
-	PriceCacheReadMicro  *int64 `json:"price_cache_read_micro"`
-	PriceCacheWriteMicro *int64 `json:"price_cache_write_micro"`
-	RPMLimit             int    `json:"rpm_limit"`
-	TPMLimit             int    `json:"tpm_limit"`
-	MaxOutputTokensCap   int    `json:"max_output_tokens_cap"`
-	Enabled              *bool  `json:"enabled"`
+	Logo                 *string `json:"logo"`
+	Category             *string `json:"category"`
+	PublicName           string  `json:"public_name"`
+	Description          string  `json:"description"`
+	Strategy             string  `json:"strategy"`
+	PriceInMicro         *int64  `json:"price_in_micro"`
+	PriceOutMicro        *int64  `json:"price_out_micro"`
+	PriceCacheReadMicro  *int64  `json:"price_cache_read_micro"`
+	PriceCacheWriteMicro *int64  `json:"price_cache_write_micro"`
+	RPMLimit             int     `json:"rpm_limit"`
+	TPMLimit             int     `json:"tpm_limit"`
+	MaxOutputTokensCap   int     `json:"max_output_tokens_cap"`
+	Enabled              *bool   `json:"enabled"`
+}
+
+func normalizeLogo(input string) (string, bool) {
+	if input == "" {
+		return "", true
+	}
+	const prefix = "data:image/png;base64,"
+	if len(input) > 60000 || !strings.HasPrefix(input, prefix) {
+		return "", false
+	}
+	raw, err := base64.StdEncoding.DecodeString(input[len(prefix):])
+	if err != nil {
+		return "", false
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width > 96 || cfg.Height > 96 {
+		return "", false
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return "", false
+	}
+	var buf bytes.Buffer
+	if png.Encode(&buf, img) != nil || buf.Len() > 45000 {
+		return "", false
+	}
+	return prefix + base64.StdEncoding.EncodeToString(buf.Bytes()), true
+}
+
+func (req bindingReq) applyDisplay(w http.ResponseWriter, b *domain.Binding) bool {
+	if req.Logo != nil {
+		logo, ok := normalizeLogo(*req.Logo)
+		if !ok {
+			writeErr(w, 400, "invalid_request", "模型 Logo 必须是 96×96 以内的 PNG 图标")
+			return false
+		}
+		b.Logo = logo
+	}
+	if req.Category == nil {
+		return true
+	}
+	b.Category = trimSpace(*req.Category)
+	if utf8.RuneCountInString(b.Category) > 48 || b.Category == "全部" {
+		writeErr(w, 400, "invalid_request", "分类最多 48 个字符，不能使用“全部”")
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleCreateBinding(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUser) {
@@ -58,6 +112,9 @@ func (s *Server) handleCreateBinding(w http.ResponseWriter, r *http.Request, u *
 	}
 	if req.Enabled != nil {
 		b.Enabled = *req.Enabled
+	}
+	if !req.applyDisplay(w, b) {
+		return
 	}
 	if err := s.st.CreateBinding(r.Context(), b); err != nil {
 		s.handleStoreErr(w, r, err, "绑定")
@@ -103,6 +160,9 @@ func (s *Server) handleUpdateBinding(w http.ResponseWriter, r *http.Request, u *
 	b.MaxOutputTokensCap = req.MaxOutputTokensCap
 	if req.Enabled != nil {
 		b.Enabled = *req.Enabled
+	}
+	if !req.applyDisplay(w, b) {
+		return
 	}
 	if err := s.st.UpdateBinding(r.Context(), b); err != nil {
 		s.handleStoreErr(w, r, err, "绑定")

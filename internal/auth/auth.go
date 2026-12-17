@@ -184,6 +184,42 @@ func Decrypt(key, blob []byte) ([]byte, error) {
 	return block.Open(nil, blob[:ns], blob[ns:], nil)
 }
 
+// CC Switch 使用独立的加密域封装已有 Key 的查找值。凭证等同于原 Key，
+// 每次请求仍须读取原记录并检查状态、权限和配额。
+const switchPrefix = "sk-cc-v1-"
+
+func SwitchCredential(pepper, hash string) (string, error) {
+	raw, err := hex.DecodeString(hash)
+	if err != nil || len(raw) != sha256.Size || pepper == "" {
+		return "", errors.New("invalid key material")
+	}
+	blob, err := Encrypt(DeriveKey("relaygo/cc-switch/v1\x00"+pepper), raw)
+	if err != nil {
+		return "", err
+	}
+	return switchPrefix + base64.RawURLEncoding.EncodeToString(blob), nil
+}
+
+// LookupAPIKeyHash 仅用于鉴权，不能用于创建 Key。
+func LookupAPIKeyHash(pepper, secret string) string {
+	token, wrapped := strings.CutPrefix(secret, switchPrefix)
+	if !wrapped {
+		return HashAPIKey(pepper, secret)
+	}
+	if pepper == "" || len(token) != base64.RawURLEncoding.EncodedLen(12+sha256.Size+16) {
+		return ""
+	}
+	blob, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return ""
+	}
+	raw, err := Decrypt(DeriveKey("relaygo/cc-switch/v1\x00"+pepper), blob)
+	if err != nil || len(raw) != sha256.Size {
+		return ""
+	}
+	return hex.EncodeToString(raw)
+}
+
 // MaskKey 把上游 key 变成展示用尾号。
 func MaskKey(secret string) string {
 	if len(secret) <= 8 {
