@@ -8,6 +8,21 @@
 - 初始管理账号为 `admin`，首次密码见 `.env`。该文件包含数据库密码和加密密钥，需与数据卷一起妥善备份，禁止提交或公开。
 - 停机使用 `docker compose down`。升级前先停止写入并备份，验证恢复后再从新版本运行脚本。开发模式只用于本机，勿直接发布到公网。
 
+## 获取本部署的管理入口
+
+网站根目录只展示客户首页。部署者在受信任的终端中执行下面与部署方式对应的命令，得到专属路径，将它接在控制台域名和端口之后并保存为私人书签。
+
+```bash
+# Docker Compose
+docker compose exec -T gateway /usr/local/bin/gateway -admin-entry
+# 本机部署，使用与网关完全相同的配置文件和环境变量
+./bin/gateway -config config.yaml -admin-entry
+# 本机审查脚本，保持启动时的环境变量
+MODLES_ENV=dev ./bin/gateway -config config.example.yaml -admin-entry
+```
+
+命令不连接数据库。入口根据当前部署的 JWT 签名密钥派生，更换该密钥时入口也会变更。不要公开终端输出、浏览器历史或登录请求体。入口校验之外仍需输入管理账号和密码。公网运行时请使用 HTTPS，并对管理操作实施访问控制。
+
 ## 1. 本地审查：构建、启动、验收
 
 准备 Linux/macOS 或 WSL、Bash、Go（按 `go.mod`，当前为 1.27.5）、Node.js/npm（建议 Node.js 24.15+ 或 26）、OpenSSL、curl，以及可访问的本地 MySQL/MariaDB。依赖首次安装需要能访问 npm 和 Go 模块源。当前版本的数据库迁移已在 MySQL 8.4 上验收；部署到其他数据库版本前先演练。

@@ -78,8 +78,11 @@ func apiDo(t *testing.T, method, url, token string, body any) (int, map[string]a
 
 func loginToken(t *testing.T, baseURL, username, password string) string {
 	t.Helper()
-	code, out := apiDo(t, http.MethodPost, baseURL+"/api/v1/auth/login", "",
-		map[string]string{"username": username, "password": password})
+	data := map[string]string{"username": username, "password": password}
+	if username == "admin" {
+		data["entry"] = auth.AdminEntry("integration-test-jwt-secret-0123456789abcdef")
+	}
+	code, out := apiDo(t, http.MethodPost, baseURL+"/api/v1/auth/login", "", data)
 	if code != http.StatusOK {
 		t.Fatalf("登录失败: %d %v", code, out)
 	}

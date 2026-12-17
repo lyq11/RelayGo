@@ -58,7 +58,7 @@ bash scripts/deploy.sh
 | OpenAI Base URL | `http://127.0.0.1:8080/v1` |
 | 健康检查 | `http://127.0.0.1:8081/healthz` |
 
-初始管理员为 `admin`，首次密码保存在本地 `.env` 的 `MODLES_ADMIN_PASSWORD`。请备份该文件和数据库。脚本重跑会复用文件，修改初始密码不会重置已有用户。`docker compose down` 停止服务并保留数据卷。不要使用 `down -v` 删除业务数据。
+根目录为客户首页，部署者请按 [获取管理入口](DEPLOY.md) 的说明在本机查询专属路径。初始管理员为 `admin`，首次密码保存在本地 `.env` 的 `MODLES_ADMIN_PASSWORD`。请备份该文件和数据库。脚本重跑会复用文件，修改初始密码不会重置已有用户。`docker compose down` 停止服务并保留数据卷。不要使用 `down -v` 删除业务数据。
 
 本地配置仅绑定回环地址，使用开发模式。公网部署请按 [生产部署说明](DEPLOY.md) 配置 TLS、独立管理端口、可信代理与密钥。
 
@@ -86,7 +86,8 @@ mysql -u root -p < scripts/mysql/init.sql
 python3 scripts/fake_upstream.py 19000
 
 # 跑冒烟脚本：建站点 → 同步模型 → 设单价 → 建绑定 → 建 Key → 建预算 → 各协议调用 → 查日志/统计
-ADMIN_PASS="$MODLES_ADMIN_PASSWORD" bash scripts/smoke.sh
+ADMIN_ENTRY=$(MODLES_ENV=dev ./bin/gateway -config config.example.yaml -admin-entry)
+ADMIN_ENTRY="${ADMIN_ENTRY##*/}" ADMIN_PASS="$MODLES_ADMIN_PASSWORD" bash scripts/smoke.sh
 ```
 
 ## 下游怎么接
@@ -178,14 +179,14 @@ Key 预算拦截、日预算窗口、**预占与实扣差额按账本记录**、
 
 ### 前端测试（Vitest + @vue/test-utils + jsdom）
 
-`web/` 下有 14 个测试文件 / 83 个用例，`npm test` 或 `scripts/test.sh` 都会跑：
+`web/` 下有 14 个测试文件，`npm test` 或 `scripts/test.sh` 都会跑：
 
 | 文件 | 覆盖点 |
 |---|---|
 | `src/utils/format.test.ts` | 微美元格式化/换算（含四舍五入与负数）、时间与百分比格式、日期区间、复制到剪贴板两条路径 |
 | `src/api/client.test.ts` | axios 拦截器：Bearer 注入、响应解包、错误提示、**401 清理登录态并跳登录页**；`api.*` 的 method/path/params/body 映射 |
 | `src/stores/auth.test.ts` | 登录态持久化与恢复、login/refresh/logout、`isAdmin`/`accountId` getter、登录失败不落 token |
-| `src/router.test.ts` | 路由守卫：未登录跳登录、已登录访问登录页跳概览、普通账户访问管理员页跳概览、管理员正常进入、未知路径兜底 |
+| `src/router.test.ts` | 路由守卫：未登录回客户首页、专属入口校验、普通账户访问管理页回客户中心、管理员正常进入、未知路径兜底 |
 | `src/components/StatCard.test.ts` | props 渲染与响应式更新 |
 | `src/components/EChart.test.ts` | mock `echarts/core`：按需注册、init/setOption、option 变化复用实例、resize 监听与卸载清理 |
 | `src/views/Login.test.ts` | 空表单校验、登录成功写入 token 并跳转、失败不跳转；el-form-item 正常解析渲染 |

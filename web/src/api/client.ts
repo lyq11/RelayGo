@@ -9,7 +9,7 @@ export function getToken(): string {
 
 http.interceptors.request.use((cfg) => {
   const t = getToken()
-  if (t && cfg.url !== '/auth/login') cfg.headers.Authorization = `Bearer ${t}`
+  if (t && !['/auth/login','/auth/entry','/auth/register'].includes(cfg.url || '')) cfg.headers.Authorization = `Bearer ${t}`
   return cfg
 })
 
@@ -18,7 +18,7 @@ http.interceptors.response.use(
   (err) => {
     const status = err?.response?.status
     const msg = err?.response?.data?.error?.message || err.message || '请求失败'
-    if (['/auth/login','/auth/register'].includes(err.config?.url)) {
+    if (['/auth/login','/auth/register','/auth/entry'].includes(err.config?.url)) {
       return Promise.reject(new Error(msg))
     }
     if (status === 401) {
@@ -50,8 +50,9 @@ export const api = {
   probeModel: (id: number, body: any) => http.post('/site-models/' + id + '/probe', body) as Promise<any>,
   registration: () => http.get('/auth/registration') as Promise<{enabled:boolean}>,
   register: (username:string,email:string,password:string) => http.post('/auth/register',{username,email,password}),
-  login: (username: string, password: string) =>
-    http.post('/auth/login', { username, password }) as Promise<any>,
+  checkEntry: (entry: string) => http.post('/auth/entry', {entry}) as Promise<{valid:boolean}>,
+  login: (username: string, password: string, entry?: string) =>
+    http.post('/auth/login', { username, password, entry }) as Promise<any>,
   me: () => http.get('/auth/me') as Promise<any>,
   changePassword: (old_password: string, new_password: string) =>
     http.post('/auth/password', { old_password, new_password }) as Promise<any>,

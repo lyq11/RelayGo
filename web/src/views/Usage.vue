@@ -1,22 +1,16 @@
 <template>
-  <div class="portal">
+  <Landing v-if="!auth.isLoggedIn" :can-register="canRegister" :busy="busy" :error="loginError"
+     :open-on-load="router?.currentRoute.value.name==='usage'" v-model:registering="registering"
+     v-model:username="name" v-model:password="password" v-model:email="email"
+     @clear="loginError='';password=''" @submit="login" />
+  <div v-else class="portal">
     <header><b><i>↗</i> 飞鱼 API</b>
       <nav v-if="auth.isLoggedIn">
-        <a v-if="auth.isAdmin" href="#/">返回控制台</a>
+        <a v-if="auth.isAdmin" href="#/dashboard">返回控制台</a>
         <button @click="logout">退出登录</button>
       </nav>
     </header>
-    <form v-if="!auth.isLoggedIn" @submit.prevent="login">
-      <small>客户中心</small><h1>{{ registering?'注册客户账号':'登录客户中心' }}</h1>
-      <p>{{ registering?'注册后将创建独立的预付费账户。':'使用用户名和密码登录。' }}</p>
-      <label>用户名<input required autocomplete="username" v-model.trim="name"></label>
-      <label v-if="registering">邮箱<input required type="email" v-model.trim="email" autocomplete="email" maxlength="254" placeholder="name@example.com"></label>
-      <label>密码<input required type="password" :autocomplete="registering?'new-password':'current-password'" :placeholder="registering?'8–72 字节':''"  v-model="password"></label>
-      <p v-if="loginError" role="alert" style="color:#b42318">{{ loginError }}</p>
-      <button class="primary" :disabled="busy">{{ busy ? '提交中…' : registering?'注册并登录':'登录' }}</button>
-      <button v-if="canRegister" type="button" :disabled="busy" class="switch" @click="registering=!registering;password='';loginError=''">{{ registering?'已有账号？返回登录':'还没有账号？注册' }}</button>
-    </form>
-    <main v-else>
+    <main>
       <aside class="tabs" aria-label="客户导航">
         <template v-for="(item,i) in tabs" :key="item">
           <small v-if="i===0 || i===3 || i===7">{{ i===0?'探索':i===3?'工作台':'账户' }}</small>
@@ -178,6 +172,7 @@ import { computed, inject, watch } from 'vue'
 import { routerKey } from 'vue-router'
 import { House, Grid, Reading, DataBoard, Key, Tickets, TrendCharts, Document, Wallet, Setting } from '@element-plus/icons-vue'
 import { ElMessage } from '../element'
+import Landing from './Landing.vue'
 import Profile from './Profile.vue'
 import ModelCatalog from '../components/ModelCatalog.vue'
 import CustomerBill from '../components/CustomerBill.vue'
@@ -370,6 +365,9 @@ async function login() {
       ElMessage.success('注册成功')
     }
     await auth.login(name.value.trim(), password.value)
+    if (router && router.currentRoute.value.name === 'home') {
+      await router.replace({name:'usage'})
+    }
     await initialize()
   } catch (e) { loginError.value = e instanceof Error ? e.message : '登录失败，请重试' }
   finally { password.value = ''; busy.value = false }

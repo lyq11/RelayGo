@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 // 路由守卫测试只关心跳转结果，把页面组件替换成轻量桩（避免加载整棵页面依赖）
+vi.mock('./views/Usage.vue', () => ({ default: { template:'<div>客户首页</div>' } }))
+vi.mock('./api/client', () => ({api:{checkEntry: vi.fn(async (entry:string)=>({valid:entry==='a'.repeat(32)}))}}))
 vi.mock('./views/Login.vue', () => ({ default: { name: 'LoginStub', template: '<div>login</div>' } }))
 vi.mock('./layouts/MainLayout.vue', () => ({ default: { name: 'LayoutStub', template: '<router-view />' } }))
 vi.mock('./views/Dashboard.vue', () => ({ default: { name: 'DashboardStub', template: '<div>dashboard</div>' } }))
@@ -21,10 +23,19 @@ beforeEach(() => {
 })
 
 describe('路由守卫', () => {
-  it('未登录访问受保护页面 → 跳转登录页', async () => {
+  it('公开路径不会显示管理登录，只有有效入口可打开',async()=>{
+    const router=await freshRouter()
+    for (const path of ['/','/login','/dashboard','/entry/'+'b'.repeat(32)]) {
+      await router.push(path)
+      expect(['usage','home']).toContain(router.currentRoute.value.name)
+    }
+    await router.push('/entry/'+'a'.repeat(32))
+    expect(router.currentRoute.value.name).toBe('login')
+  })
+  it('未登录访问受保护页面 → 跳转客户首页', async () => {
     const router = await freshRouter()
     await router.push('/keys')
-    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.name).toBe('home')
   })
 
   it('已登录访问登录页 → 跳转客户中心', async () => {
@@ -51,17 +62,17 @@ describe('路由守卫', () => {
     expect(router.currentRoute.value.name).toBe('sites')
   })
 
-  it('普通账户可以访问非管理员页面', async () => {
+  it('普通账户统一进入客户中心', async () => {
     sessionStorage.setItem('modles_token', 't')
     sessionStorage.setItem('modles_user', JSON.stringify({ username: 'u', role: 'account', account_id: 3 }))
     const router = await freshRouter()
     await router.push('/keys')
-    expect(router.currentRoute.value.name).toBe('keys')
+    expect(router.currentRoute.value.name).toBe('usage')
   })
 
-  it('未知路径重定向到首页（未登录时最终落到登录页）', async () => {
+  it('未知路径重定向到首页', async () => {
     const router = await freshRouter()
     await router.push('/no-such-page')
-    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.name).toBe('home')
   })
 })

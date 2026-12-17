@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/hmac"
 	"errors"
 	"net/http"
 	"strings"
@@ -11,8 +12,21 @@ import (
 	"modles/internal/store"
 )
 
+func (s *Server) validEntry(entry string) bool {
+	return hmac.Equal([]byte(entry), []byte(auth.AdminEntry(s.cfg.Security.JWTSecret)))
+}
+
+func (s *Server) checkEntry(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Entry string `json:"entry"`
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeOK(w, map[string]bool{"valid": decodeJSON(r, &req) == nil && s.validEntry(req.Entry)})
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Entry    string `json:"entry"`
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
@@ -53,7 +67,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err)
 		return
 	}
-	if !auth.VerifyPassword(req.Password, u.PasswordHash) {
+	validRole := u.Role == domain.RoleAccount && req.Entry == "" || u.Role == domain.RoleAdmin && s.validEntry(req.Entry)
+	if !auth.VerifyPassword(req.Password, u.PasswordHash) || !validRole {
 		writeErr(w, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
 		return
 	}

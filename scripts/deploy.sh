@@ -15,7 +15,7 @@ docker compose --env-file .env config --quiet
 docker compose --env-file .env up -d --build
 for ((i=0;i<60;i++)); do
   if curl -fsS --max-time 3 http://127.0.0.1:8081/healthz >/dev/null 2>&1; then
-    echo 'RelayGo: http://127.0.0.1:8081/  Login: admin  Initial password: MODLES_ADMIN_PASSWORD in .env'
+    echo 'RelayGo: http://127.0.0.1:8081/  Admin access: see DEPLOY.md. Initial password: MODLES_ADMIN_PASSWORD in .env'
     exit 0
   fi
   sleep 2

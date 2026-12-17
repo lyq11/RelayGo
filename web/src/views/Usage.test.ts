@@ -24,6 +24,9 @@ beforeEach(() => {
 it('requires login before any account query', () => {
   const page = mount(Usage)
   expect(page.find('form').exists()).toBe(true)
+  expect(page.text()).toContain('连接多种大模型')
+  expect(page.text()).not.toMatch(/管理登录|管理员|管理后台/)
+  expect(page.find('a[href*="entry"]').exists()).toBe(false)
   expect(api.accountLedger).not.toHaveBeenCalled()
   page.unmount()
 })
@@ -102,5 +105,24 @@ it('requires email only on the signup form',async()=>{
   expect(page.get('input[type=email]').attributes('required')).toBeDefined()
   await page.get('.switch').trigger('click')
   expect(page.find('input[type=email]').exists()).toBe(false)
+  page.unmount()
+})
+
+it('switches public protocol examples without fetching customer data',async()=>{
+  const page=mount(Usage)
+  await flushPromises()
+  const tabs=page.findAll('.choices button')
+  for(const [i,path] of ['chat/completions','responses','messages'].entries()){
+    await tabs[i].trigger('click')
+    expect(page.get('pre').text()).toContain('$BASE_URL/'+path)
+  }
+  expect(api.listKeys).not.toHaveBeenCalled()
+  page.unmount()
+})
+it('hides registration when unavailable',async()=>{
+  vi.mocked(api.registration).mockResolvedValueOnce({enabled:false})
+  const page=mount(Usage)
+  await flushPromises()
+  expect(page.text()).not.toContain('注册')
   page.unmount()
 })

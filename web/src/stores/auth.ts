@@ -22,8 +22,8 @@ export const useAuthStore = defineStore('auth', {
     accountId: (s): number | null => s.user?.account_id ?? null,
   },
   actions: {
-    async login(username: string, password: string) {
-      const res: any = await api.login(username, password)
+    async login(username: string, password: string, entry?: string) {
+      const res = entry ? await api.login(username, password, entry) : await api.login(username, password)
       this.token = res.token
       this.user = res.user
       sessionStorage.setItem('modles_token', res.token)

@@ -166,7 +166,7 @@ curl http://127.0.0.1:8080/v1/messages/count_tokens \
 
 | 方法与路径 | 说明 |
 |---|---|
-| `POST /api/v1/auth/login` | `{username,password}` → `{token, expires_at, user}` |
+| `POST /api/v1/auth/login` | `{username,password}（管理登录还需提供本部署专属路径末段 entry）` → `{token, expires_at, user}` |
 | `GET /api/v1/auth/me` | 当前登录用户 |
 | `POST /api/v1/auth/password` | `{old_password,new_password}` |
 | `GET/POST /api/v1/users`、`PUT/DELETE /api/v1/users/{id}` | 控制台用户管理（admin） |

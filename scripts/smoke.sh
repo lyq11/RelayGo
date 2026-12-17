@@ -8,13 +8,14 @@ RELAY=${RELAY:-http://127.0.0.1:8080}
 UPSTREAM=${UPSTREAM:-http://127.0.0.1:19000/v1}
 ADMIN_USER=${ADMIN_USER:-admin}
 ADMIN_PASS=${ADMIN_PASS:?set ADMIN_PASS}
+ADMIN_ENTRY=${ADMIN_ENTRY:?set ADMIN_ENTRY to the last part of your private URL}
 SUF=${SUF:-$(date +%s)}   # 每次运行用唯一后缀，脚本可重复执行
 
 say() { printf '\n=== %s ===\n' "$*"; }
 
 say "1. 登录控制台"
 TOKEN=$(curl -sS -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' \
-  -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASS\"}" | jq -r .token)
+  -d "$(jq -nc --arg username "$ADMIN_USER" --arg password "$ADMIN_PASS" --arg entry "$ADMIN_ENTRY" '{$username,$password,$entry}')" | jq -er .token)
 
 AUTH=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')
 

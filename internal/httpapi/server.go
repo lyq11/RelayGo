@@ -68,6 +68,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 		writeOK(w, map[string]bool{"enabled": s.cfg.Server.AllowRegistration})
 	})
 	mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
+	mux.HandleFunc("POST /api/v1/auth/entry", s.checkEntry)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("GET /api/v1/auth/me", s.authed(false, s.handleMe))
 	mux.HandleFunc("POST /api/v1/auth/password", s.authed(false, s.handleChangePassword))

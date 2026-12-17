@@ -1,14 +1,17 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+import { api } from './api/client'
 import { useAuthStore } from './stores/auth'
 
 const routes: RouteRecordRaw[] = [
+  { path: '/', name: 'home', component: () => import('./views/Usage.vue'), meta: { public: true } },
+  { path: '/login', redirect: { name:'usage' } },
   { path: '/usage', name: 'usage', component: () => import('./views/Usage.vue'), meta: { public: true } },
-  { path: '/login', name: 'login', component: () => import('./views/Login.vue'), meta: { public: true } },
+  { path: '/entry/:entry([a-f0-9]{32})', name: 'login', props: true, component: () => import('./views/Login.vue'), meta: { public: true } },
   {
     path: '/',
     component: () => import('./layouts/MainLayout.vue'),
     children: [
-      { path: '', name: 'dashboard', component: () => import('./views/Dashboard.vue'), meta: { title: '概览' } },
+      { path: 'dashboard', name: 'dashboard', component: () => import('./views/Dashboard.vue'), meta: { title: '概览' } },
       { path: 'logs', name: 'logs', component: () => import('./views/Logs.vue'), meta: { title: '请求日志' } },
       { path: 'stats', name: 'stats', component: () => import('./views/Stats.vue'), meta: { title: '统计报表' } },
       { path: 'keys', name: 'keys', component: () => import('./views/Keys.vue'), meta: { title: 'API Key' } },
@@ -29,16 +32,21 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHashHistory(), routes })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (auth.isLoggedIn && !auth.isAdmin &&
-      (to.name === 'login' || to.name === 'dashboard' || to.meta.admin)) return { name: 'usage' }
-  if (to.meta.public) {
-    if (auth.isLoggedIn && to.name === 'login') return { name: 'dashboard' }
+  if (to.name === 'usage') return true
+  if (auth.isLoggedIn) {
+    if (!auth.isAdmin) return { name: 'usage' }
+    if (to.name === 'home' || to.name === 'login') return { name: 'dashboard' }
     return true
   }
-  if (!auth.isLoggedIn) return { name: 'login' }
-  return true
+  if (to.name === 'home') return true
+  if (to.name === 'login') {
+    try {
+      if ((await api.checkEntry(String(to.params.entry))).valid) return true
+    } catch { /* On failure, stay on the public site. */ }
+  }
+  return { name: 'home', replace: true }
 })
 
 export default router

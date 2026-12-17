@@ -167,3 +167,22 @@ func itoa(n int) string {
 	}
 	return string(buf[i:])
 }
+
+func TestPrivateAdminEntry(t *testing.T) {
+	srv, _ := testHTTPAPIEnv(t, nil)
+	mux := http.NewServeMux()
+	srv.Register(mux)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	for _, entry := range []string{"", "invalid", auth.AdminEntry("different deployment")} {
+		status, out := apiDo(t, "POST", ts.URL+"/api/v1/auth/login", "", map[string]string{"username": "admin", "password": "password12345", "entry": entry})
+		if status != 401 || out["token"] != nil {
+			t.Fatal("public login issued privileged session")
+		}
+	}
+	entry := auth.AdminEntry(srv.cfg.Security.JWTSecret)
+	if status, out := apiDo(t, "POST", ts.URL+"/api/v1/auth/entry", "", map[string]string{"entry": entry}); status != 200 || out["valid"] != true {
+		t.Fatal("entry rejected")
+	}
+	loginToken(t, ts.URL, "admin", "password12345")
+}

@@ -28,6 +28,7 @@ import (
 func main() {
 	var cfgPath string
 	flag.StringVar(&cfgPath, "config", "config.yaml", "配置文件路径")
+	showEntry := flag.Bool("admin-entry", false, "打印本部署的管理员入口片段后退出")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -37,6 +38,10 @@ func main() {
 	if err != nil {
 		logger.Error("加载配置失败", "err", err)
 		os.Exit(1)
+	}
+	if *showEntry {
+		os.Stdout.WriteString("/#/entry/" + auth.AdminEntry(cfg.Security.JWTSecret) + "\n")
+		return
 	}
 	if lv := strings.ToLower(cfg.Server.LogLevel); lv == "debug" {
 		logger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))

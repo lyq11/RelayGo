@@ -1,8 +1,8 @@
 <template>
   <div class="login-wrap">
     <div class="login-card">
-      <h1>RelayGo · 飞鱼网关</h1>
-      <p class="muted">统一接入上游大模型 · 绑定分发 · 额度与预算控制</p>
+      <h1>飞鱼 API · 管理登录</h1>
+      <p class="muted">使用管理员账号登录控制台</p>
       <el-form @submit.prevent="submit">
         <el-form-item>
           <el-input v-model="username" autocomplete="username" placeholder="用户名" size="large" :prefix-icon="User" />
@@ -35,6 +35,7 @@ import { ElMessage } from '../element'
 import { User, Lock } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 
+const props = defineProps<{ entry: string }>()
 const router = useRouter()
 const auth = useAuthStore()
 const username = ref('')
@@ -51,8 +52,8 @@ async function submit() {
   }
   loading.value = true
   try {
-    await auth.login(username.value.trim(), password.value)
-    router.push(auth.user?.role === 'account' ? '/usage' : '/')
+    await auth.login(username.value.trim(), password.value, props.entry)
+    router.replace('/dashboard')
   } catch (e) {
     loginError.value = e instanceof Error ? e.message : '登录失败，请重试'
   } finally {

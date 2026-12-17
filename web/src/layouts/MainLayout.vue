@@ -14,7 +14,7 @@
         text-color="#bfcbd9"
         active-text-color="#409eff"
       >
-        <el-menu-item index="/"><el-icon><Odometer /></el-icon><template #title>概览</template></el-menu-item>
+        <el-menu-item index="/dashboard"><el-icon><Odometer /></el-icon><template #title>概览</template></el-menu-item>
         <el-menu-item index="/usage"><el-icon><Wallet /></el-icon><template #title>客户中心</template></el-menu-item>
         <el-menu-item index="/logs"><el-icon><Document /></el-icon><template #title>请求日志</template></el-menu-item>
         <el-menu-item index="/stats"><el-icon><DataAnalysis /></el-icon><template #title>统计报表</template></el-menu-item>
@@ -86,7 +86,7 @@ const activeMenu = computed(() => (route.path === '/' ? '/' : '/' + route.path.s
 function onCommand(cmd: string) {
   if (cmd === 'logout') {
     auth.logout()
-    router.push('/login')
+    router.replace('/')
   } else if (cmd === 'profile') {
     router.push('/profile')
   }
