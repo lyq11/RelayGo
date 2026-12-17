@@ -1,7 +1,7 @@
 <template>
   <div class="login-wrap">
     <div class="login-card">
-      <h1>飞鱼 API · 管理登录</h1>
+      <h1><img src="/feiyu.svg" width="36" height="36" alt="">飞鱼 API · 管理登录</h1>
       <p class="muted">使用管理员账号登录控制台</p>
       <el-form @submit.prevent="submit">
         <el-form-item>
@@ -71,6 +71,6 @@ async function submit() {
   width: 380px; background: #fff; border-radius: 12px; padding: 34px 32px 30px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, .28);
 }
-.login-card h1 { margin: 0 0 6px; font-size: 20px; }
+.login-card h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 20px; }
 .login-card p { margin: 0 0 22px; }
 </style>

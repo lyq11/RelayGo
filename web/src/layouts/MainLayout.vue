@@ -1,9 +1,9 @@
 <template>
   <el-container class="layout">
     <el-aside :width="collapsed ? '64px' : '210px'" class="aside">
-      <div class="logo" @click="router.push('/')">
+      <div class="logo" title="RelayGo · 飞鱼网关" @click="router.push('/')">
+        <img src="/feiyu.svg" width="32" height="32" :alt="collapsed ? '飞鱼网关' : ''">
         <span v-if="!collapsed">RelayGo · 飞鱼网关</span>
-        <span v-else title="RelayGo · 飞鱼网关">RG</span>
       </div>
       <el-menu
         :default-active="activeMenu"
@@ -97,6 +97,7 @@ function onCommand(cmd: string) {
 .layout { height: 100vh; }
 .aside { background: #1f2d3d; transition: width .2s; overflow-x: hidden; }
 .logo {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
   height: 56px; line-height: 56px; text-align: center; color: #fff;
   font-weight: 600; font-size: 15px; letter-spacing: 1px; cursor: pointer;
   background: #18232f; white-space: nowrap; overflow: hidden;

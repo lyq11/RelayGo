@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>飞鱼 API</title>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#009fea"/>
+      <stop offset=".65" stop-color="#115ee5"/>
+      <stop offset="1" stop-color="#153ec5"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#sea)"/>
+  <g transform="rotate(-31 32 32)">
+    <path fill="#75edff" d="M29 28Q21 24 14 8Q35 10 42 26Z"/>
+    <path fill="white" d="M5 21Q14 22 20 29C28 21 46 17 59 31Q45 47 20 35Q14 42 5 43L11 32Z"/>
+    <circle cx="48" cy="29.5" r="2.7" fill="#1058d7"/>
+    <path fill="#125ee0" d="M42 33Q32 30 17 33L24 42Z"/>
+    <path fill="#75edff" d="M42 33Q32 34 13 34Q28 52 42 33Z"/>
+  </g>
+</svg>

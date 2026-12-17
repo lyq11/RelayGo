@@ -4,7 +4,7 @@
      v-model:username="name" v-model:password="password" v-model:email="email"
      @clear="loginError='';password=''" @submit="login" />
   <div v-else class="portal">
-    <header><b><i>↗</i> 飞鱼 API</b>
+    <header><b><img src="/feiyu.svg" width="34" height="34" alt="">飞鱼 API</b>
       <nav v-if="auth.isLoggedIn">
         <a v-if="auth.isAdmin" href="#/dashboard">返回控制台</a>
         <button @click="logout">退出登录</button>
@@ -440,7 +440,7 @@ onUnmounted(() => window.removeEventListener('relaygo:expired', expired))
 header,.top,nav,header b{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header,.top{justify-content:space-between}
 header{background:white;padding:16px max(5%,calc((100% - 1120px)/2));border-bottom:1px solid #dbe7ec}
-header b{font-size:17px}i{background:#087c77;color:white;border-radius:10px;padding:5px 9px;font-style:normal}
+header b{font-size:17px;gap:8px}
 main{max-width:1120px;margin:auto;padding:44px 5%}
 small,a{color:#08736e;font-size:14px;font-weight:600;text-decoration:none}
 h1{margin:8px 0;font-size:28px}h2{font-size:18px;margin:0 0 16px}

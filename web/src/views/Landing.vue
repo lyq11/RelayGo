@@ -60,11 +60,7 @@ async function copy(){
     <header>
       <div class="wrap bar">
         <button class="brand" @click="jump(0)">
-          <svg viewBox="0 0 50 44" fill="currentColor" aria-hidden="true">
-            <path d="M2 20Q17 8 47 5Q39 21 24 25L6 36L12 24Z"/>
-            <path d="M13 30Q34 25 42 18Q33 36 13 30" fill="#31b7ed"/>
-            <path d="M15 17L37 10L18 21Z" fill="white"/>
-          </svg>飞鱼 API
+          <img src="/feiyu.svg" width="40" height="40" alt="">飞鱼 API
         </button>
         <nav :class="{expanded:menu}">
           <button v-for="(link,i) in sections" :key="link" :class="{active:i===current}" @click="jump(i)">{{ link }}</button>
@@ -152,7 +148,6 @@ header{background:#fff;position:relative;z-index:2;border-bottom:1px solid #dce9
 .bar,nav,.actions,.buttons{display:flex;align-items:center}
 .bar{height:78px;justify-content:space-between}
 .brand{font-weight:800;font-size:24px;gap:7px;letter-spacing:-.6px}
-.brand svg{color:var(--blue);width:45px;height:43px}
 nav{gap:clamp(28px,3.7vw,62px);height:100%}
 nav button{height:100%;font-weight:500;color:#364966;position:relative}
 nav button.active:after{content:"";height:3px;position:absolute;bottom:0;width:24px;border-radius:4px;background:var(--blue)}
@@ -223,7 +218,7 @@ input:focus{outline:2px solid var(--blue)}
  article{gap:12px}.icon{width:44px;height:44px;font-size:22px}
 }
 @media(max-width:820px){
- .bar{height:66px}.brand{font-size:21px}.brand svg{width:38px}.mobile{display:flex}
+ .bar{height:66px}.brand{font-size:21px}.brand img{width:34px;height:34px}.mobile{display:flex}
  nav{display:none}nav.expanded{display:grid;position:absolute;right:5%;top:60px;height:auto;background:white;padding:12px;gap:0;box-shadow:0 12px 42px #113a7226;border-radius:12px}
  nav button{padding:14px 30px}nav button.active:after{display:none}.actions{gap:18px;font-size:15px}.signup{height:36px;padding:0 18px}
  .intro{width:100%;padding:46px 0 calc(61vw + 16px);text-align:center}
