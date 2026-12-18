@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -17,12 +18,18 @@ const (
 )
 
 type Config struct {
+	CLIProxy CLIProxyConfig `yaml:"cliproxy"`
 	Server   ServerConfig   `yaml:"server"`
 	DB       DBConfig       `yaml:"db"`
 	Security SecurityConfig `yaml:"security"`
 	Relay    RelayConfig    `yaml:"relay"`
 	Outbound OutboundConfig `yaml:"outbound"`
 	Console  ConsoleConfig  `yaml:"console"`
+}
+
+type CLIProxyConfig struct {
+	BaseURL       string `yaml:"base_url"`
+	ManagementKey string `yaml:"management_key" json:"-"`
 }
 
 type ServerConfig struct {
@@ -122,6 +129,12 @@ func Load(path string) (*Config, error) {
 }
 
 func applyEnv(c *Config) {
+	if v := os.Getenv("MODLES_CLIPROXY_URL"); v != "" {
+		c.CLIProxy.BaseURL = v
+	}
+	if v := os.Getenv("MODLES_CLIPROXY_KEY"); v != "" {
+		c.CLIProxy.ManagementKey = v
+	}
 	if v := os.Getenv("MODLES_ADDR"); v != "" {
 		c.Server.Addr = v
 	}
@@ -183,6 +196,16 @@ func isTrue(v string) bool {
 }
 
 func (c *Config) validate() error {
+	c.CLIProxy.BaseURL = strings.TrimRight(strings.TrimSpace(c.CLIProxy.BaseURL), "/")
+	if c.CLIProxy.BaseURL == "" {
+		c.CLIProxy.BaseURL = "http://127.0.0.1:8317"
+	}
+	if c.CLIProxy.ManagementKey != "" {
+		u, err := url.Parse(c.CLIProxy.BaseURL)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("cliproxy.base_url 只填写服务根地址，例如 http://127.0.0.1:8317")
+		}
+	}
 	c.Server.Env = strings.ToLower(strings.TrimSpace(c.Server.Env))
 	if c.Server.Env == "" {
 		c.Server.Env = EnvProd

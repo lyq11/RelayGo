@@ -37,7 +37,19 @@ http.interceptors.response.use(
 )
 
 // ---------- 统一的小工具，方便各页面调用 ----------
+export type LocalAccount = {name:string;provider:string;email:string;status:string;disabled:boolean;unavailable:boolean;mutable:boolean;quota?:boolean}
+export type LocalQuota = {checked:number;plan?:string;credits?:string;windows:{label:string;remaining:number;reset?:number}[]}
+export type LocalFlow = {session:string;url:string;user_code:string;expires_in:number}
+export type LocalAccounts = {configured:boolean;version?:'v8'|'v0';items?:LocalAccount[]}
+export type FlowStatus = {status:'wait'|'ok'|'error'}
 export const api = {
+  localAccounts: () => http.get('/cliproxy/accounts') as Promise<LocalAccounts>,
+  localQuota: (name:string) => http.post('/cliproxy/quota',{name}) as Promise<LocalQuota>,
+  localStart: (provider:string) => http.post('/cliproxy/start',{provider}) as Promise<LocalFlow>,
+  localFlow: (action:'poll'|'callback'|'cancel',session:string,callback?:string) =>
+    http.post('/cliproxy/'+action,{session,callback}) as Promise<FlowStatus>,
+  localStatus: (name:string,disabled:boolean) => http.post('/cliproxy/status',{name,disabled}),
+  localDelete: (name:string) => http.post('/cliproxy/delete',{name}),
   issueVouchers: (amount:string,count:number,days:number) => http.post('/vouchers',{amount,count,days}) as Promise<any>,
   vouchers: (page:number) => http.get('/vouchers',{params:{page}}) as Promise<any>,
   voidVoucher: (id:number) => http.post('/vouchers/'+id+'/void'),

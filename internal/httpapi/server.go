@@ -62,6 +62,7 @@ type apiHandler func(w http.ResponseWriter, r *http.Request, u *domain.ConsoleUs
 // Register 注册控制台 API 路由。
 func (s *Server) Register(mux *http.ServeMux) {
 	s.registerCommerce(mux)
+	s.registerCLIProxy(mux)
 	mux.HandleFunc("GET /api/v1/announcement", s.authed(false, s.announcement))
 	mux.HandleFunc("PUT /api/v1/announcement", s.authed(true, s.publishAnnouncement))
 	mux.HandleFunc("POST /api/v1/announcement/read", s.authed(false, s.readAnnouncement))

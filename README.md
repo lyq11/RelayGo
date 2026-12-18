@@ -16,6 +16,8 @@ RelayGo 是一个带管理后台和客户控制台的多模型 API 网关。管�
 
 ## 特性
 
+- **本地上游** 支持在管理员后台为一个 [CLIProxyAPI 实例](docs/CLIProxyAPI.md) 发起 OAuth 登录，按账号查询额度、启停或删除本地认证文件。
+
 - OpenAI 兼容下游入口：`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`、`/v1/responses`、`/v1/models`
 - **Anthropic 协议入口**：`/v1/messages`（非流式 + 流式）、`/v1/messages/count_tokens`，
   支持 text / thinking / tool_use 内容块，流式事件完整翻译

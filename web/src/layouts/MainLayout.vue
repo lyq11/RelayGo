@@ -24,6 +24,7 @@
           <el-sub-menu index="upstream">
             <template #title><el-icon><Connection /></el-icon><span>上游接入</span></template>
             <el-menu-item index="/sites">站点</el-menu-item>
+            <el-menu-item index="/local-upstream">本地上游</el-menu-item>
             <el-menu-item index="/site-models">上游模型</el-menu-item>
           </el-sub-menu>
           <el-menu-item index="/bindings"><el-icon><Share /></el-icon><template #title>绑定层</template></el-menu-item>

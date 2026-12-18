@@ -17,6 +17,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'keys', name: 'keys', component: () => import('./views/Keys.vue'), meta: { title: 'API Key' } },
       { path: 'budgets', name: 'budgets', component: () => import('./views/Budgets.vue'), meta: { title: '预算' } },
       { path: 'sites', name: 'sites', component: () => import('./views/Sites.vue'), meta: { title: '上游站点', admin: true } },
+      { path: 'local-upstream', name: 'localUpstream', component: () => import('./views/LocalUpstream.vue'), meta: { title: '本地上游', admin: true } },
       { path: 'site-models', name: 'siteModels', component: () => import('./views/SiteModels.vue'), meta: { title: '上游模型', admin: true } },
       { path: 'bindings', name: 'bindings', component: () => import('./views/Bindings.vue'), meta: { title: '绑定层', admin: true } },
       { path: 'vouchers', name: 'vouchers', component: () => import('./views/Vouchers.vue'), meta: { title: '兑换码管理', admin: true } },

@@ -6,6 +6,11 @@
 #   prod —— 默认值。强制：强密钥（≥32 位且非占位符）、管理面独立监听且绑定私网/回环、TLS 声明
 # 生产环境请用环境变量注入密钥：MODLES_JWT_SECRET / MODLES_KEY_SECRET / MODLES_DSN
 
+# 可选，仅供管理员管理一个 CLIProxyAPI。管理密钥优先用 MODLES_CLIPROXY_KEY 注入。
+cliproxy:
+  base_url: "http://127.0.0.1:8317"  # 服务根地址，不带 /v1 或 management
+  management_key: ""                 # 留空关闭
+
 server:
   allow_registration: false  # 客户自助注册，需提供邮箱
   addr: ":8080"            # 对外提供 relay(/v1/*)
