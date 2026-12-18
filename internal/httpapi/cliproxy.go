@@ -29,8 +29,8 @@ func (s *Server) registerCLIProxy(mux *http.ServeMux) {
 	}
 }
 
-type cpaAccount struct {
-	Quota       bool   `json:"quota"`
+// 只共享账号展示字段。上游 v8 的 quota 是状态对象，飞鱼的 quota 表示能否查询额度。
+type cpaAccountFields struct {
 	Name        string `json:"name"`
 	Provider    string `json:"provider"`
 	Email       string `json:"email"`
@@ -39,14 +39,30 @@ type cpaAccount struct {
 	Unavailable bool   `json:"unavailable"`
 	RuntimeOnly bool   `json:"runtime_only"`
 	Source      string `json:"source"`
-	Mutable     bool   `json:"mutable"`
 }
+
+type cpaAccount struct {
+	cpaAccountFields
+	Quota   bool `json:"quota"`
+	Mutable bool `json:"mutable"`
+}
+
 type cpaRecord struct {
-	cpaAccount
+	cpaAccountFields
 	AuthIndex string          `json:"auth_index"`
 	ProjectID string          `json:"project_id"`
 	IDToken   json.RawMessage `json:"id_token"`
 }
+
+func (a cpaRecord) account() cpaAccount {
+	return cpaAccount{
+		cpaAccountFields: a.cpaAccountFields,
+		Quota:            a.AuthIndex != "" && !a.Disabled && quotaURLs[a.Provider] != "",
+		Mutable: !a.RuntimeOnly && (a.Source == "file" || a.Source == "") &&
+			strings.HasSuffix(strings.ToLower(a.Name), ".json") && !strings.ContainsAny(a.Name, "/\\\x00\r\n"),
+	}
+}
+
 type cpaReply struct {
 	Cancelled  bool            `json:"cancelled"`
 	Files      []cpaRecord     `json:"files"`
@@ -112,11 +128,6 @@ func (s *Server) cpaList(ctx context.Context) ([]cpaRecord, string, int) {
 	if code == 200 && res.Files == nil {
 		return nil, path, 502
 	}
-	for i := range res.Files {
-		a := &res.Files[i]
-		a.Quota = a.AuthIndex != "" && !a.Disabled && quotaURLs[a.Provider] != ""
-		a.Mutable = !a.RuntimeOnly && (a.Source == "file" || a.Source == "") && strings.HasSuffix(strings.ToLower(a.Name), ".json") && !strings.ContainsAny(a.Name, "/\\\x00\r\n")
-	}
 	return res.Files, path, code
 }
 
@@ -172,12 +183,12 @@ func (s *Server) cliProxy(w http.ResponseWriter, r *http.Request, u *domain.Cons
 		}
 		items := make([]cpaAccount, len(files))
 		for i, f := range files {
-			items[i] = f.cpaAccount
+			items[i] = f.account()
 		}
 		writeOK(w, map[string]any{"configured": true, "version": version, "items": items})
 	case "quota":
 		for _, f := range files {
-			if f.Name != "" && f.Name == in.Name && f.Quota {
+			if f.Name != "" && f.Name == in.Name && f.account().Quota {
 				s.cpaQuota(w, r, f, legacy)
 				return
 			}
@@ -188,7 +199,7 @@ func (s *Server) cliProxy(w http.ResponseWriter, r *http.Request, u *domain.Cons
 	case "delete", "status":
 		found := false
 		for _, a := range files {
-			if a.Name == in.Name && a.Mutable {
+			if a.Name == in.Name && a.account().Mutable {
 				found = true
 				break
 			}

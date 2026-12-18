@@ -12,8 +12,42 @@ import (
 	"time"
 
 	"modles/internal/auth"
+	"modles/internal/config"
 	"modles/internal/domain"
 )
+
+func TestCPAAccountQuotaCompatibility(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v8/management/credentials" {
+			t.Errorf("unexpected fallback: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"files":[
+			{"name":"codex.json","provider":"codex","auth_index":"private","quota":{"exceeded":true,"reason":"private"}},
+			{"name":"disabled.json","provider":"codex","auth_index":"private","disabled":true,"quota":true},
+			{"name":"memory.json","runtime_only":true,"quota":null,"mutable":true},
+			{"name":"claude.json","provider":"claude","auth_index":"private"}
+		]}`)
+	}))
+	defer upstream.Close()
+	s := &Server{cfg: &config.Config{CLIProxy: config.CLIProxyConfig{BaseURL: upstream.URL, ManagementKey: "test"}}}
+	w := httptest.NewRecorder()
+	s.cliProxy(w, httptest.NewRequest("GET", "/api/v1/cliproxy/accounts", nil), &domain.ConsoleUser{})
+	if w.Code != 200 || strings.Contains(w.Body.String(), "private") {
+		t.Fatalf("account list status %d or private data exposed", w.Code)
+	}
+	var out struct{ Items []map[string]any }
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Items) != 4 {
+		t.Fatal("invalid account list", err)
+	}
+	for i, want := range []bool{true, false, false, true} {
+		if out.Items[i]["quota"] != want {
+			t.Errorf("account %d: expected quota capability %t", i, want)
+		}
+	}
+	if out.Items[2]["mutable"] != false {
+		t.Error("runtime account must remain read-only")
+	}
+}
 
 func TestCPAAdminManagement(t *testing.T) {
 	srv, st := testHTTPAPIEnv(t, nil)
